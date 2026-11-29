@@ -51,6 +51,12 @@ app.use('/api/karyawan', require('./routes/karyawan'));
 // Route data supplier
 app.use('/api/suppliers', require('./routes/suppliers'));
 
+// Router barang masuk
+app.use('/api/barangmasuk', require('./routes/barangmasuk'));
+
+// router penjualan
+app.use('/api/penjualan', require('./routes/penjualan'));
+
 // Menjalankan server
 app.listen(PORT, () => {
   console.log(`Server berjalan di http://localhost:${PORT}`);
