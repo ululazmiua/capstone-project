@@ -23,10 +23,8 @@ const KEYS = {
   pulled: `${PREFIX}pulled`,
 };
 
-// =====================================================================
-// UTILITAS
-// =====================================================================
 
+// UTILITAS
 function read(key, fallback) {
   try {
     const raw = window.localStorage.getItem(key);
@@ -64,10 +62,8 @@ function todayText() {
   ].join('-');
 }
 
-// =====================================================================
-// RESET DATA DEMO
-// =====================================================================
 
+// RESET DATA DEMO
 export function resetDemoData() {
   Object.values(KEYS).forEach((key) => {
     window.localStorage.removeItem(key);
@@ -78,10 +74,8 @@ if (typeof window !== 'undefined') {
   window.resetDemoData = resetDemoData;
 }
 
-// =====================================================================
-// BATCH YANG DITARIK DARI RAK
-// =====================================================================
 
+// BATCH YANG DITARIK DARI RAK
 export function getPulledIds() {
   const saved = read(KEYS.pulled, []);
   return Array.isArray(saved) ? saved : [];
@@ -91,10 +85,8 @@ export function savePulledIds(ids) {
   write(KEYS.pulled, [...ids]);
 }
 
-// =====================================================================
-// TANGGAL DAN STATUS KEDALUWARSA
-// =====================================================================
 
+// TANGGAL DAN STATUS KEDALUWARSA
 function normalizeDate(value) {
   if (value === null || value === undefined || value === '') {
     return null;
@@ -172,10 +164,8 @@ function expiryInfo(expiryDate, stock) {
   };
 }
 
-// =====================================================================
-// VALIDASI INPUT BARANG MASUK
-// =====================================================================
 
+// VALIDASI INPUT BARANG MASUK
 function cleanBatchInput(batch) {
   const productName = String(
     batch.product_name || ''
@@ -218,10 +208,8 @@ function cleanBatchInput(batch) {
   };
 }
 
-// =====================================================================
-// HELPER REQUEST BARANG MASUK
-// =====================================================================
 
+// HELPER REQUEST BARANG MASUK
 const BARANG_MASUK_API =
   'http://127.0.0.1:5000/api/barangmasuk';
 
@@ -270,10 +258,8 @@ async function barangMasukRequest(
   return result;
 }
 
-// =====================================================================
-// HELPER REQUEST PENJUALAN
-// =====================================================================
 
+// HELPER REQUEST PENJUALAN
 const PENJUALAN_API =
   'http://127.0.0.1:5000/api/penjualan';
 
@@ -322,10 +308,8 @@ async function penjualanRequest(
   return result;
 }
 
-// =====================================================================
-// BARANG MASUK - POSTGRESQL
-// =====================================================================
 
+// BARANG MASUK - POSTGRESQL
 export async function getBarangMasuk() {
   const result = await barangMasukRequest('GET');
 
@@ -443,10 +427,8 @@ export async function createBarangMasuk(batch) {
   );
 }
 
-// =====================================================================
-// BATCH / STOK - POSTGRESQL
-// =====================================================================
 
+// BATCH / STOK - POSTGRESQL
 export async function getBatches() {
   const [batches, salesResult] = await Promise.all([
     getBarangMasuk(),
@@ -577,9 +559,8 @@ export async function updateBatch(batchId, batch) {
   );
 }
 
-// =====================================================================
+
 // PENJUALAN - POSTGRESQL
-// =====================================================================
 
 export async function createSale(sale) {
   const batchId = Number(sale.batch_id);
@@ -661,9 +642,8 @@ export async function getSalesSummary(from, to) {
   return result.data;
 }
 
-// =====================================================================
+
 // SUPPLIER - POSTGRESQL
-// =====================================================================
 
 const SUPPLIER_API =
   'http://127.0.0.1:5000/api/suppliers';
@@ -778,9 +758,8 @@ export async function deleteSupplier(supplierId) {
   );
 }
 
-// =====================================================================
+
 // KARYAWAN DAN ADMIN - POSTGRESQL
-// =====================================================================
 
 const KARYAWAN_API =
   'http://127.0.0.1:5000/api/karyawan';
@@ -979,9 +958,8 @@ export async function deleteKaryawan(karyawanId) {
   );
 }
 
-// =====================================================================
+
 // LOGIN DAN PENDAFTARAN
-// =====================================================================
 
 const AUTH_API =
   'http://127.0.0.1:5000/api/auth';
