@@ -4,9 +4,7 @@ const pool = require('../db');
 
 const router = express.Router();
 
-// =====================================================
 // HELPER: VALIDASI FORMAT TANGGAL
-// =====================================================
 function isValidDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -20,9 +18,9 @@ function isValidDate(value) {
   );
 }
 
-// =====================================================
+
 // HELPER: TANGGAL HARI INI
-// =====================================================
+
 function getToday() {
   const now = new Date();
 
@@ -33,9 +31,9 @@ function getToday() {
   ].join('-');
 }
 
-// =====================================================
+
 // GET: Mengambil seluruh riwayat penjualan
-// =====================================================
+
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(`
@@ -73,19 +71,18 @@ router.get('/', async (req, res) => {
   }
 });
 
-// =====================================================
+
 // POST: Menyimpan transaksi penjualan
 // Sekaligus mengurangi stok batch
-// =====================================================
+
 router.post('/', async (req, res) => {
   const { batch_id, quantity, sold_at } = req.body;
 
   const batchId = Number(batch_id);
   const qty = Number(quantity);
 
-  // ---------------------------------------------------
+
   // VALIDASI BATCH
-  // ---------------------------------------------------
   if (!Number.isInteger(batchId) || batchId <= 0) {
     return res.status(400).json({
       success: false,
@@ -93,9 +90,8 @@ router.post('/', async (req, res) => {
     });
   }
 
-  // ---------------------------------------------------
+  
   // VALIDASI JUMLAH
-  // ---------------------------------------------------
   if (!Number.isInteger(qty) || qty <= 0) {
     return res.status(400).json({
       success: false,
@@ -103,9 +99,7 @@ router.post('/', async (req, res) => {
     });
   }
 
-  // ---------------------------------------------------
   // VALIDASI TANGGAL PENJUALAN
-  // ---------------------------------------------------
   if (!sold_at) {
     return res.status(400).json({
       success: false,
@@ -138,10 +132,9 @@ router.post('/', async (req, res) => {
 
     await client.query('BEGIN');
 
-    // -------------------------------------------------
+
     // MENGAMBIL DAN MENGUNCI DATA BATCH
     // TANGGAL LANGSUNG DIFORMAT YYYY-MM-DD
-    // -------------------------------------------------
     const batchResult = await client.query(`
       SELECT
         b.batch_id,
@@ -181,9 +174,7 @@ router.post('/', async (req, res) => {
     const stock = Number(batch.current_stock);
     const price = Number(batch.unit_price);
 
-    // -------------------------------------------------
     // VALIDASI TANGGAL MASUK BATCH
-    // -------------------------------------------------
     const entryDate = batch.received_at;
 
     if (!entryDate) {
@@ -213,9 +204,8 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // -------------------------------------------------
+    
     // VALIDASI STOK
-    // -------------------------------------------------
     if (!Number.isFinite(stock) || stock <= 0) {
       await client.query('ROLLBACK');
 
@@ -234,9 +224,8 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // -------------------------------------------------
+    
     // VALIDASI TANGGAL KEDALUWARSA
-    // -------------------------------------------------
     const expiryDate = batch.expiry_date;
 
     if (!expiryDate) {
@@ -266,9 +255,8 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // -------------------------------------------------
+
     // VALIDASI HARGA
-    // -------------------------------------------------
     if (!Number.isFinite(price) || price < 0) {
       await client.query('ROLLBACK');
 
@@ -278,14 +266,10 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // -------------------------------------------------
     // MENGHITUNG TOTAL PENJUALAN
-    // -------------------------------------------------
     const total = qty * price;
 
-    // -------------------------------------------------
     // MENYIMPAN TRANSAKSI PENJUALAN
-    // -------------------------------------------------
     const saleResult = await client.query(`
       INSERT INTO sales (
         batch_id,
@@ -304,9 +288,7 @@ router.post('/', async (req, res) => {
       saleDate
     ]);
 
-    // -------------------------------------------------
     // MENGURANGI STOK BATCH
-    // -------------------------------------------------
     const updateResult = await client.query(`
       UPDATE batches
       SET current_stock = current_stock - $1
@@ -351,9 +333,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// =====================================================
+
 // GET: Ringkasan penjualan
-// =====================================================
 router.get('/summary', async (req, res) => {
   try {
     const { from, to } = req.query;

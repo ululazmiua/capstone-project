@@ -5,8 +5,76 @@ const pool = require('../db');
 const router = express.Router();
 
 // =====================================================
-// GET: Mengambil riwayat barang masuk
+// FUNGSI BANTUAN
 // =====================================================
+
+function normalizeDate(value) {
+  if (!value) return '';
+
+  const text = String(value).trim();
+
+  // Format YYYY-MM-DD
+  let match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  // Format DD-MM-YYYY atau DD/MM/YYYY
+  if (!match) {
+    const otherFormat = text.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+
+    if (otherFormat) {
+      const year = Number(otherFormat[3]);
+      const month = Number(otherFormat[2]);
+      const day = Number(otherFormat[1]);
+
+      const date = new Date(Date.UTC(year, month - 1, day));
+
+      if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+      ) {
+        return '';
+      }
+
+      return `${otherFormat[3]}-${otherFormat[2]}-${otherFormat[1]}`;
+    }
+
+    return '';
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return '';
+  }
+
+  return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+function validDate(value) {
+  return normalizeDate(value) !== '';
+}
+
+function getToday() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+}
+
+// =====================================================
+// GET: Mengambil seluruh riwayat barang masuk
+// =====================================================
+
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(`
@@ -15,13 +83,13 @@ router.get('/', async (req, res) => {
         bm.batch_id,
         bm.supplier_id,
         bm.quantity,
-        bm.received_at AS entry_date,
+        TO_CHAR(bm.received_at, 'YYYY-MM-DD') AS entry_date,
 
         b.batch_number,
         b.initial_stock,
         b.current_stock,
         b.unit_price,
-        b.expiry_date,
+        TO_CHAR(b.expiry_date, 'YYYY-MM-DD') AS expiry_date,
 
         p.product_id,
         p.product_name,
@@ -30,23 +98,33 @@ router.get('/', async (req, res) => {
         s.name AS supplier_name
 
       FROM barang_masuk bm
-      JOIN batches b ON b.batch_id = bm.batch_id
-      JOIN products p ON p.product_id = b.product_id
-      LEFT JOIN suppliers s ON s.supplier_id = bm.supplier_id
+
+      JOIN batches b
+        ON b.batch_id = bm.batch_id
+
+      JOIN products p
+        ON p.product_id = b.product_id
+
+      LEFT JOIN suppliers s
+        ON s.supplier_id = bm.supplier_id
 
       ORDER BY
         bm.received_at DESC,
         bm.barang_masuk_id DESC
     `);
 
-    res.json(result.rows);
+    return res.status(200).json({
+      success: true,
+      data: result.rows
+    });
 
   } catch (error) {
     console.error('GET BARANG MASUK ERROR:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: 'Gagal mengambil data barang masuk.'
+      message: 'Gagal mengambil riwayat barang masuk.',
+      error: error.message
     });
   }
 });
@@ -54,15 +132,18 @@ router.get('/', async (req, res) => {
 // =====================================================
 // POST: Menambahkan barang masuk
 // =====================================================
+
 router.post('/', async (req, res) => {
   const {
-    product_id,
     product_name,
     category,
     batch_number,
     current_stock,
+    initial_stock,
+    quantity,
     unit_price,
     expiry_date,
+    entry_date,
     received_at,
     supplier_id
   } = req.body;
@@ -71,9 +152,28 @@ router.post('/', async (req, res) => {
   const productCategory = String(category || '').trim();
   const batchNumber = String(batch_number || '').trim();
 
-  const stock = Number(current_stock);
+  const stock = Number(
+    quantity !== undefined
+      ? quantity
+      : current_stock !== undefined
+        ? current_stock
+        : initial_stock
+  );
+
   const price = Number(unit_price);
-  const supplierId = Number(supplier_id);
+
+  const entryDate = normalizeDate(
+    entry_date || received_at || getToday()
+  );
+
+  const expiryDate = normalizeDate(expiry_date);
+
+  const supplierId =
+    supplier_id === null ||
+    supplier_id === undefined ||
+    supplier_id === ''
+      ? null
+      : Number(supplier_id);
 
   if (!productName || !productCategory || !batchNumber) {
     return res.status(400).json({
@@ -85,135 +185,112 @@ router.post('/', async (req, res) => {
   if (!Number.isInteger(stock) || stock <= 0) {
     return res.status(400).json({
       success: false,
-      message: 'Jumlah stok harus berupa bilangan bulat positif.'
+      message: 'Jumlah barang masuk harus berupa bilangan bulat lebih dari 0.'
     });
   }
 
   if (!Number.isFinite(price) || price < 0) {
     return res.status(400).json({
       success: false,
-      message: 'Harga barang tidak valid.'
+      message: 'Harga satuan tidak valid.'
     });
   }
-
-  if (!expiry_date || !received_at) {
-    return res.status(400).json({
-      success: false,
-      message: 'Tanggal penerimaan dan kedaluwarsa wajib diisi.'
-    });
-  }
-
-  if (!Number.isInteger(supplierId) || supplierId <= 0) {
-    return res.status(400).json({
-      success: false,
-      message: 'Supplier wajib dipilih.'
-    });
-  }
-
-  const entryDate = String(received_at).slice(0, 10);
-  const expiryDate = String(expiry_date).slice(0, 10);
-
-  const validDate = (value) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-
-    const date = new Date(`${value}T00:00:00Z`);
-
-    return (
-      !Number.isNaN(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
-    );
-  };
 
   if (!validDate(entryDate) || !validDate(expiryDate)) {
     return res.status(400).json({
       success: false,
-      message: 'Tanggal tidak valid.'
+      message: 'Tanggal masuk atau tanggal kedaluwarsa tidak valid.'
     });
   }
 
-  const today = new Date();
-  const todayText = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, '0'),
-    String(today.getDate()).padStart(2, '0')
-  ].join('-');
-
-  if (entryDate > todayText) {
+  if (
+    supplierId !== null &&
+    (!Number.isInteger(supplierId) || supplierId <= 0)
+  ) {
     return res.status(400).json({
       success: false,
-      message: 'Tanggal penerimaan tidak boleh lebih dari hari ini.'
+      message: 'Supplier tidak valid.'
     });
   }
 
-  if (expiryDate <= entryDate) {
-    return res.status(400).json({
-      success: false,
-      message: 'Tanggal kedaluwarsa harus setelah tanggal penerimaan.'
-    });
-  }
-
-  let client;
+  const client = await pool.connect();
+  let transactionStarted = false;
 
   try {
-    client = await pool.connect();
-
     await client.query('BEGIN');
+    transactionStarted = true;
 
-    const supplierResult = await client.query(
-      `SELECT supplier_id FROM suppliers WHERE supplier_id = $1`,
-      [supplierId]
-    );
+    // Pastikan supplier tersedia
+    if (supplierId !== null) {
+      const supplierResult = await client.query(
+        `SELECT supplier_id FROM suppliers WHERE supplier_id = $1`,
+        [supplierId]
+      );
 
-    if (supplierResult.rows.length === 0) {
-      throw Object.assign(new Error('Supplier tidak ditemukan.'), {
-        statusCode: 404
-      });
+      if (supplierResult.rows.length === 0) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+
+        return res.status(400).json({
+          success: false,
+          message: 'Supplier tidak ditemukan.'
+        });
+      }
     }
+
+    // Cari produk berdasarkan nama dan kategori
+    let productResult = await client.query(
+      `
+        SELECT product_id
+        FROM products
+        WHERE LOWER(TRIM(product_name)) = LOWER(TRIM($1))
+          AND LOWER(TRIM(category)) = LOWER(TRIM($2))
+        LIMIT 1
+      `,
+      [productName, productCategory]
+    );
 
     let finalProductId;
 
-    if (product_id) {
-      const existingProduct = await client.query(
-        `SELECT product_id FROM products WHERE product_id = $1`,
-        [Number(product_id)]
-      );
-
-      if (existingProduct.rows.length === 0) {
-        throw Object.assign(new Error('Produk tidak ditemukan.'), {
-          statusCode: 404
-        });
-      }
-
-      finalProductId = existingProduct.rows[0].product_id;
-
-    } else {
-      const existingProduct = await client.query(
+    // Jika produk belum ada, buat produk baru
+    if (productResult.rows.length === 0) {
+      productResult = await client.query(
         `
-          SELECT product_id
-          FROM products
-          WHERE LOWER(product_name) = LOWER($1)
-            AND LOWER(category) = LOWER($2)
-          LIMIT 1
+          INSERT INTO products (
+            product_name,
+            category
+          )
+          VALUES ($1, $2)
+          RETURNING product_id
         `,
         [productName, productCategory]
       );
-
-      if (existingProduct.rows.length > 0) {
-        finalProductId = existingProduct.rows[0].product_id;
-      } else {
-        const newProduct = await client.query(
-          `
-            INSERT INTO products (product_name, category)
-            VALUES ($1, $2)
-            RETURNING product_id
-          `,
-          [productName, productCategory]
-        );
-
-        finalProductId = newProduct.rows[0].product_id;
-      }
     }
 
+    finalProductId = productResult.rows[0].product_id;
+
+    // Cek nomor batch agar tidak duplikat pada produk yang sama
+    const existingBatch = await client.query(
+      `
+        SELECT batch_id
+        FROM batches
+        WHERE product_id = $1
+          AND LOWER(TRIM(batch_number)) = LOWER(TRIM($2))
+      `,
+      [finalProductId, batchNumber]
+    );
+
+    if (existingBatch.rows.length > 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'Nomor batch sudah digunakan untuk produk ini.'
+      });
+    }
+
+    // Simpan batch baru
     const batchResult = await client.query(
       `
         INSERT INTO batches (
@@ -238,6 +315,7 @@ router.post('/', async (req, res) => {
 
     const batchId = batchResult.rows[0].batch_id;
 
+    // Simpan riwayat barang masuk
     const barangMasukResult = await client.query(
       `
         INSERT INTO barang_masuk (
@@ -249,42 +327,53 @@ router.post('/', async (req, res) => {
         VALUES ($1, $2, $3, $4)
         RETURNING barang_masuk_id
       `,
-      [batchId, supplierId, stock, entryDate]
+      [
+        batchId,
+        supplierId,
+        stock,
+        entryDate
+      ]
     );
 
-    await client.query('COMMIT');
+    const barangMasukId =
+      barangMasukResult.rows[0].barang_masuk_id;
 
-    res.status(201).json({
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    return res.status(201).json({
       success: true,
-      message: 'Barang masuk berhasil disimpan.',
+      message: 'Barang masuk berhasil ditambahkan.',
       data: {
-        barang_masuk_id: barangMasukResult.rows[0].barang_masuk_id,
+        barang_masuk_id: barangMasukId,
         batch_id: batchId,
-        product_id: finalProductId
+        product_id: finalProductId,
+        quantity: stock
       }
     });
 
   } catch (error) {
-    if (client) await client.query('ROLLBACK');
+    if (transactionStarted) {
+      await client.query('ROLLBACK');
+    }
 
     console.error('POST BARANG MASUK ERROR:', error);
 
-    res.status(error.statusCode || 500).json({
+    return res.status(500).json({
       success: false,
-      message: error.statusCode
-        ? error.message
-        : 'Gagal menyimpan barang masuk.'
+      message: 'Gagal menambahkan barang masuk.',
+      error: error.message
     });
 
   } finally {
-    if (client) client.release();
+    client.release();
   }
 });
 
 // =====================================================
-// PATCH: Mengedit barang masuk dan informasi batch
-// URL: PATCH /api/barangmasuk/:id
+// PATCH: Mengubah data barang masuk
 // =====================================================
+
 router.patch('/:id', async (req, res) => {
   const barangMasukId = Number(req.params.id);
 
@@ -295,17 +384,94 @@ router.patch('/:id', async (req, res) => {
     });
   }
 
-  let client;
+  const {
+    product_name,
+    category,
+    batch_number,
+    current_stock,
+    initial_stock,
+    quantity,
+    unit_price,
+    expiry_date,
+    entry_date,
+    received_at,
+    supplier_id
+  } = req.body;
+
+  const productName = String(product_name || '').trim();
+  const productCategory = String(category || '').trim();
+  const batchNumber = String(batch_number || '').trim();
+
+  const newInitialStock = Number(
+    quantity !== undefined
+      ? quantity
+      : current_stock !== undefined
+        ? current_stock
+        : initial_stock
+  );
+
+  const price = Number(unit_price);
+
+  const entryDate = normalizeDate(
+    entry_date || received_at || getToday()
+  );
+
+  const expiryDate = normalizeDate(expiry_date);
+
+  const supplierId =
+    supplier_id === null ||
+    supplier_id === undefined ||
+    supplier_id === ''
+      ? null
+      : Number(supplier_id);
+
+  if (!productName || !productCategory || !batchNumber) {
+    return res.status(400).json({
+      success: false,
+      message: 'Nama produk, kategori, dan nomor batch wajib diisi.'
+    });
+  }
+
+  if (!Number.isInteger(newInitialStock) || newInitialStock <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Jumlah barang masuk harus berupa bilangan bulat lebih dari 0.'
+    });
+  }
+
+  if (!Number.isFinite(price) || price < 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Harga satuan tidak valid.'
+    });
+  }
+
+  if (!validDate(entryDate) || !validDate(expiryDate)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Tanggal masuk atau tanggal kedaluwarsa tidak valid.'
+    });
+  }
+
+  if (
+    supplierId !== null &&
+    (!Number.isInteger(supplierId) || supplierId <= 0)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Supplier tidak valid.'
+    });
+  }
+
+  const client = await pool.connect();
   let transactionStarted = false;
 
   try {
-    client = await pool.connect();
-
     await client.query('BEGIN');
     transactionStarted = true;
 
-    // Ambil data lama dan kunci baris selama proses edit
-    const existingResult = await client.query(
+    // Ambil data barang masuk dan kunci baris selama transaksi
+    const oldResult = await client.query(
       `
         SELECT
           bm.barang_masuk_id,
@@ -319,14 +485,12 @@ router.patch('/:id', async (req, res) => {
           b.initial_stock,
           b.current_stock,
           b.unit_price,
-          b.expiry_date,
-
-          p.product_name,
-          p.category
+          b.expiry_date
 
         FROM barang_masuk bm
-        JOIN batches b ON b.batch_id = bm.batch_id
-        JOIN products p ON p.product_id = b.product_id
+
+        JOIN batches b
+          ON b.batch_id = bm.batch_id
 
         WHERE bm.barang_masuk_id = $1
 
@@ -335,7 +499,7 @@ router.patch('/:id', async (req, res) => {
       [barangMasukId]
     );
 
-    if (existingResult.rows.length === 0) {
+    if (oldResult.rows.length === 0) {
       await client.query('ROLLBACK');
       transactionStarted = false;
 
@@ -345,151 +509,99 @@ router.patch('/:id', async (req, res) => {
       });
     }
 
-    const old = existingResult.rows[0];
+    const oldData = oldResult.rows[0];
 
-    // Data baru, jika tidak dikirim gunakan data lama
-    const productName =
-      req.body.product_name !== undefined
-        ? String(req.body.product_name).trim()
-        : old.product_name;
+    // Hitung jumlah barang yang sudah terjual
+    const soldQuantity =
+      Number(oldData.initial_stock) -
+      Number(oldData.current_stock);
 
-    const category =
-      req.body.category !== undefined
-        ? String(req.body.category).trim()
-        : old.category;
+    if (newInitialStock < soldQuantity) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
 
-    const batchNumber =
-      req.body.batch_number !== undefined
-        ? String(req.body.batch_number).trim()
-        : old.batch_number;
-
-    const unitPrice =
-      req.body.unit_price !== undefined
-        ? Number(req.body.unit_price)
-        : Number(old.unit_price);
-
-    const expiryDate =
-      req.body.expiry_date !== undefined
-        ? String(req.body.expiry_date).slice(0, 10)
-        : String(old.expiry_date).slice(0, 10);
-
-    const entryDate =
-      req.body.received_at !== undefined
-        ? String(req.body.received_at).slice(0, 10)
-        : String(old.received_at).slice(0, 10);
-
-    const supplierId =
-      req.body.supplier_id !== undefined
-        ? Number(req.body.supplier_id)
-        : Number(old.supplier_id);
-
-    // quantity adalah jumlah penerimaan baru.
-    // initial_stock juga didukung untuk form edit batch.
-    const stockInput =
-      req.body.quantity !== undefined
-        ? req.body.quantity
-        : req.body.initial_stock !== undefined
-          ? req.body.initial_stock
-          : req.body.current_stock !== undefined
-            ? req.body.current_stock
-            : old.quantity;
-
-    const newQuantity = Number(stockInput);
-
-    // Validasi
-    if (!productName || !category || !batchNumber) {
-      throw Object.assign(
-        new Error('Nama produk, kategori, dan nomor batch wajib diisi.'),
-        { statusCode: 400 }
-      );
+      return res.status(400).json({
+        success: false,
+        message: `Jumlah barang masuk tidak boleh kurang dari jumlah yang sudah terjual (${soldQuantity}).`
+      });
     }
 
-    if (!Number.isInteger(newQuantity) || newQuantity <= 0) {
-      throw Object.assign(
-        new Error('Jumlah stok harus berupa bilangan bulat positif.'),
-        { statusCode: 400 }
+    // Pastikan supplier tersedia
+    if (supplierId !== null) {
+      const supplierResult = await client.query(
+        `SELECT supplier_id FROM suppliers WHERE supplier_id = $1`,
+        [supplierId]
       );
+
+      if (supplierResult.rows.length === 0) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+
+        return res.status(400).json({
+          success: false,
+          message: 'Supplier tidak ditemukan.'
+        });
+      }
     }
 
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-      throw Object.assign(
-        new Error('Harga barang tidak valid.'),
-        { statusCode: 400 }
-      );
-    }
-
-    const validDate = (value) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-
-      const date = new Date(`${value}T00:00:00Z`);
-
-      return (
-        !Number.isNaN(date.getTime()) &&
-        date.toISOString().slice(0, 10) === value
-      );
-    };
-
-    if (!validDate(entryDate) || !validDate(expiryDate)) {
-      throw Object.assign(
-        new Error('Format tanggal tidak valid.'),
-        { statusCode: 400 }
-      );
-    }
-
-    if (expiryDate <= entryDate) {
-      throw Object.assign(
-        new Error('Tanggal kedaluwarsa harus setelah tanggal penerimaan.'),
-        { statusCode: 400 }
-      );
-    }
-
-    const today = new Date();
-    const todayText = [
-      today.getFullYear(),
-      String(today.getMonth() + 1).padStart(2, '0'),
-      String(today.getDate()).padStart(2, '0')
-    ].join('-');
-
-    if (entryDate > todayText) {
-      throw Object.assign(
-        new Error('Tanggal penerimaan tidak boleh lebih dari hari ini.'),
-        { statusCode: 400 }
-      );
-    }
-
-    // Periksa supplier
-    const supplierResult = await client.query(
-      `SELECT supplier_id FROM suppliers WHERE supplier_id = $1`,
-      [supplierId]
+    // Cari produk berdasarkan nama dan kategori
+    let productResult = await client.query(
+      `
+        SELECT product_id
+        FROM products
+        WHERE LOWER(TRIM(product_name)) = LOWER(TRIM($1))
+          AND LOWER(TRIM(category)) = LOWER(TRIM($2))
+        LIMIT 1
+      `,
+      [productName, productCategory]
     );
 
-    if (supplierResult.rows.length === 0) {
-      throw Object.assign(
-        new Error('Supplier tidak ditemukan.'),
-        { statusCode: 404 }
+    let finalProductId;
+
+    if (productResult.rows.length === 0) {
+      productResult = await client.query(
+        `
+          INSERT INTO products (
+            product_name,
+            category
+          )
+          VALUES ($1, $2)
+          RETURNING product_id
+        `,
+        [productName, productCategory]
       );
     }
 
-    // Hitung selisih jumlah barang masuk
-    const oldQuantity = Number(old.quantity);
-    const oldInitialStock = Number(old.initial_stock);
-    const oldCurrentStock = Number(old.current_stock);
+    finalProductId = productResult.rows[0].product_id;
 
-    const difference = newQuantity - oldQuantity;
+    // Cek duplikasi nomor batch pada produk yang sama
+    const duplicateBatch = await client.query(
+      `
+        SELECT batch_id
+        FROM batches
+        WHERE product_id = $1
+          AND LOWER(TRIM(batch_number)) = LOWER(TRIM($2))
+          AND batch_id <> $3
+      `,
+      [
+        finalProductId,
+        batchNumber,
+        oldData.batch_id
+      ]
+    );
 
-    // Jangan sampai stok menjadi negatif jika jumlah penerimaan dikurangi
-    const newCurrentStock = oldCurrentStock + difference;
+    if (duplicateBatch.rows.length > 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
 
-    if (newCurrentStock < 0) {
-      throw Object.assign(
-        new Error(
-          'Jumlah barang masuk tidak dapat dikurangi karena stok sudah digunakan dalam penjualan.'
-        ),
-        { statusCode: 400 }
-      );
+      return res.status(400).json({
+        success: false,
+        message: 'Nomor batch sudah digunakan untuk produk ini.'
+      });
     }
 
-    const newInitialStock = oldInitialStock + difference;
+    // Stok tersedia = stok masuk baru - jumlah yang sudah terjual
+    const updatedCurrentStock = newInitialStock - soldQuantity;
 
     // Update produk
     await client.query(
@@ -500,7 +612,11 @@ router.patch('/:id', async (req, res) => {
           category = $2
         WHERE product_id = $3
       `,
-      [productName, category, old.product_id]
+      [
+        productName,
+        productCategory,
+        finalProductId
+      ]
     );
 
     // Update batch
@@ -508,20 +624,22 @@ router.patch('/:id', async (req, res) => {
       `
         UPDATE batches
         SET
-          batch_number = $1,
-          initial_stock = $2,
-          current_stock = $3,
-          unit_price = $4,
-          expiry_date = $5
-        WHERE batch_id = $6
+          product_id = $1,
+          batch_number = $2,
+          initial_stock = $3,
+          current_stock = $4,
+          unit_price = $5,
+          expiry_date = $6
+        WHERE batch_id = $7
       `,
       [
+        finalProductId,
         batchNumber,
         newInitialStock,
-        newCurrentStock,
-        unitPrice,
+        updatedCurrentStock,
+        price,
         expiryDate,
-        old.batch_id
+        oldData.batch_id
       ]
     );
 
@@ -537,30 +655,27 @@ router.patch('/:id', async (req, res) => {
       `,
       [
         supplierId,
-        newQuantity,
+        newInitialStock,
         entryDate,
         barangMasukId
       ]
     );
 
-    await client.query('COMMIT');
-    transactionStarted = false;
-
     // Ambil data terbaru
-    const updatedResult = await pool.query(
+    const updatedResult = await client.query(
       `
         SELECT
           bm.barang_masuk_id,
           bm.batch_id,
           bm.supplier_id,
           bm.quantity,
-          bm.received_at AS entry_date,
+          TO_CHAR(bm.received_at, 'YYYY-MM-DD') AS entry_date,
 
           b.batch_number,
           b.initial_stock,
           b.current_stock,
           b.unit_price,
-          b.expiry_date,
+          TO_CHAR(b.expiry_date, 'YYYY-MM-DD') AS expiry_date,
 
           p.product_id,
           p.product_name,
@@ -569,37 +684,45 @@ router.patch('/:id', async (req, res) => {
           s.name AS supplier_name
 
         FROM barang_masuk bm
-        JOIN batches b ON b.batch_id = bm.batch_id
-        JOIN products p ON p.product_id = b.product_id
-        LEFT JOIN suppliers s ON s.supplier_id = bm.supplier_id
+
+        JOIN batches b
+          ON b.batch_id = bm.batch_id
+
+        JOIN products p
+          ON p.product_id = b.product_id
+
+        LEFT JOIN suppliers s
+          ON s.supplier_id = bm.supplier_id
 
         WHERE bm.barang_masuk_id = $1
       `,
       [barangMasukId]
     );
 
-    res.json({
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    return res.status(200).json({
       success: true,
-      message: 'Barang masuk dan batch berhasil diperbarui.',
+      message: 'Barang masuk berhasil diperbarui.',
       data: updatedResult.rows[0]
     });
 
   } catch (error) {
-    if (client && transactionStarted) {
+    if (transactionStarted) {
       await client.query('ROLLBACK');
     }
 
     console.error('PATCH BARANG MASUK ERROR:', error);
 
-    res.status(error.statusCode || 500).json({
+    return res.status(500).json({
       success: false,
-      message: error.statusCode
-        ? error.message
-        : 'Gagal memperbarui barang masuk.'
+      message: 'Gagal memperbarui barang masuk.',
+      error: error.message
     });
 
   } finally {
-    if (client) client.release();
+    client.release();
   }
 });
 
