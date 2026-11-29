@@ -1,343 +1,236 @@
-import Papa from 'papaparse'
 
 // =====================================================================
-// Data stok dan penjualan disimpan di localStorage, dengan data stok awal
-// dari public/data/inventory_batches.csv. Supplier, akun, login, dan
-// pendaftaran menggunakan backend.
-// Untuk mengulang data dari awal: panggil resetDemoData() di console
-// browser, atau hapus localStorage situs ini.
+// ROYAL PETCARE - API
+//
+// PostgreSQL melalui backend:
+// - Barang masuk
+// - Batch / stok
+// - Penjualan
+// - Supplier
+// - Karyawan
+// - Login dan pendaftaran
+//
+// localStorage:
+// - Batch yang ditarik dari rak
 // =====================================================================
 
-const PREFIX = 'royal-petcare-demo-v2:'
+const PREFIX = 'royal-petcare-demo-v2:';
+
 const KEYS = {
   batches: `${PREFIX}batches`,
+  suppliers: `${PREFIX}suppliers`,
   sales: `${PREFIX}sales`,
   pulled: `${PREFIX}pulled`,
-}
+};
 
-// ---------------------------------------------------------------------
-// Utilitas penyimpanan
-// ---------------------------------------------------------------------
 
+// UTILITAS
 function read(key, fallback) {
   try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : fallback
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
   } catch {
-    return fallback
+    return fallback;
   }
 }
 
 function write(key, value) {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value))
+    window.localStorage.setItem(key, JSON.stringify(value));
   } catch (error) {
-    console.warn('Data gagal disimpan di browser:', error)
+    console.warn('Data gagal disimpan di browser:', error);
   }
-  return value
+
+  return value;
 }
 
 function clone(value) {
-  return JSON.parse(JSON.stringify(value))
+  return JSON.parse(JSON.stringify(value));
 }
 
 function fail(message) {
-  throw new Error(message)
-}
-
-function nextNumber(list, field) {
-  return list.reduce((max, item) => Math.max(max, Number(item[field]) || 0), 0) + 1
+  throw new Error(message);
 }
 
 function todayText() {
-  const d = new Date()
+  const d = new Date();
+
   return [
     d.getFullYear(),
     String(d.getMonth() + 1).padStart(2, '0'),
     String(d.getDate()).padStart(2, '0'),
-  ].join('-')
+  ].join('-');
 }
 
+
+// RESET DATA DEMO
 export function resetDemoData() {
-  Object.values(KEYS).forEach((key) => window.localStorage.removeItem(key))
+  Object.values(KEYS).forEach((key) => {
+    window.localStorage.removeItem(key);
+  });
 }
 
 if (typeof window !== 'undefined') {
-  window.resetDemoData = resetDemoData
+  window.resetDemoData = resetDemoData;
 }
 
-// Batch kedaluwarsa yang sudah ditandai "ditarik dari rak" disimpan di browser,
-// supaya tidak muncul lagi setelah halaman dimuat ulang.
+
+// BATCH YANG DITARIK DARI RAK
 export function getPulledIds() {
-  const saved = read(KEYS.pulled, [])
-  return Array.isArray(saved) ? saved : []
+  const saved = read(KEYS.pulled, []);
+  return Array.isArray(saved) ? saved : [];
 }
 
 export function savePulledIds(ids) {
-  write(KEYS.pulled, [...ids])
+  write(KEYS.pulled, [...ids]);
 }
 
-// ---------------------------------------------------------------------
-// Tanggal & status kedaluwarsa
-// ---------------------------------------------------------------------
 
+// TANGGAL DAN STATUS KEDALUWARSA
 function normalizeDate(value) {
   if (value === null || value === undefined || value === '') {
-    return null
+    return null;
   }
 
-  const text = String(value).trim()
-  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  const text = String(value).trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
 
   if (match) {
-    const year = Number(match[1])
-    const month = Number(match[2])
-    const day = Number(match[3])
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
 
-    const date = new Date(year, month - 1, day)
+    const date = new Date(year, month - 1, day);
 
     if (
       date.getFullYear() !== year ||
       date.getMonth() !== month - 1 ||
       date.getDate() !== day
     ) {
-      throw new Error('Tanggal tidak valid.')
+      throw new Error('Tanggal tidak valid.');
     }
 
-    return `${match[1]}-${match[2]}-${match[3]}`
+    return `${match[1]}-${match[2]}-${match[3]}`;
   }
 
-  const date = new Date(text)
+  const date = new Date(text);
 
   if (Number.isNaN(date.getTime())) {
-    throw new Error('Tanggal tidak valid.')
+    throw new Error('Tanggal tidak valid.');
   }
 
   return [
     date.getFullYear(),
     String(date.getMonth() + 1).padStart(2, '0'),
     String(date.getDate()).padStart(2, '0'),
-  ].join('-')
+  ].join('-');
 }
 
 function expiryInfo(expiryDate, stock) {
-  const [y, m, d] = expiryDate.split('-').map(Number)
-  const expiry = new Date(y, m - 1, d)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const days = Math.round((expiry.getTime() - today.getTime()) / 86400000)
+  const normalized = normalizeDate(expiryDate);
+
+  if (!normalized) {
+    return {
+      days_until_expiry: 0,
+      status: 'AMAN',
+      priority_sale_flag: false,
+    };
+  }
+
+  const [y, m, d] = normalized.split('-').map(Number);
+  const expiry = new Date(y, m - 1, d);
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const days = Math.round(
+    (expiry.getTime() - today.getTime()) / 86400000
+  );
 
   const status =
     days < 0
-      ? 'KADALUARSA'
+      ? 'EXPIRED'
       : days <= 30
         ? 'KRITIS'
         : days <= 90
           ? 'WASPADA'
-          : 'AMAN'
+          : 'AMAN';
 
   return {
     days_until_expiry: days,
     status,
-    priority_sale_flag: days >= 0 && days <= 30 && Number(stock) > 0,
-  }
-}
-
-// ---------------------------------------------------------------------
-// Batch / stok
-// ---------------------------------------------------------------------
-
-async function loadCsvBatches() {
-  const res = await fetch(`${import.meta.env.BASE_URL}data/inventory_batches.csv`)
-  if (!res.ok) fail('Data stok gagal dimuat.')
-  const text = await res.text()
-
-  const rows = Papa.parse(text, {
-    header: true,
-    dynamicTyping: true,
-    skipEmptyLines: true,
-  }).data
-
-  return rows.map((r) => ({
-    ...r,
     priority_sale_flag:
-      r.priority_sale_flag === true ||
-      r.priority_sale_flag === 'True',
-  }))
+      days >= 0 && days <= 30 && Number(stock) > 0,
+  };
 }
 
-function refreshBatchExpiry(batch) {
-  const { days_until_expiry, status } = expiryInfo(
-    batch.expiry_date,
-    batch.current_stock
-  )
 
-  return { ...batch, days_until_expiry, status }
-}
-
-export async function getBatches() {
-  const saved = read(KEYS.batches, null)
-  const batches = Array.isArray(saved)
-    ? saved.map(refreshBatchExpiry)
-    : (await loadCsvBatches()).map(refreshBatchExpiry)
-  write(KEYS.batches, batches)
-  return clone(batches)
-}
-
+// VALIDASI INPUT BARANG MASUK
 function cleanBatchInput(batch) {
-  const productName = String(batch.product_name || '').trim()
-  const category = String(batch.category || '').trim()
-  const stock = Number(batch.current_stock)
-  const price = Number(batch.unit_price)
-  const expiry = normalizeDate(batch.expiry_date)
+  const productName = String(
+    batch.product_name || ''
+  ).trim();
 
-  if (!productName) fail('Nama produk wajib diisi.')
-  if (!Number.isInteger(stock) || stock < 0) fail('Jumlah stok tidak valid.')
-  if (!Number.isFinite(price) || price < 0) fail('Harga tidak valid.')
-  if (!expiry) fail('Tanggal kedaluwarsa wajib diisi.')
+  const category = String(
+    batch.category || ''
+  ).trim();
 
-  return { productName, category, stock, price, expiry }
-}
+  const stock = Number(batch.current_stock);
+  const price = Number(batch.unit_price);
+  const expiry = normalizeDate(batch.expiry_date);
 
-function supplierNameOf(supplierId, supplierName) {
-  if (supplierId === null || supplierId === undefined || supplierId === '') {
-    return ''
-  }
-  return supplierName || ''
-}
-
-export async function createBatch(batch) {
-  const batches = await getBatches()
-  const { productName, category, stock, price, expiry } = cleanBatchInput(batch)
-
-  const entryDate = normalizeDate(batch.received_at) || todayText()
-  if (entryDate > todayText()) {
-    fail('Tanggal penerimaan tidak boleh lebih dari hari ini.')
-  }
-  if (expiry <= entryDate) {
-    fail('Tanggal kedaluwarsa harus setelah tanggal penerimaan.')
+  if (!productName) {
+    fail('Nama produk wajib diisi.');
   }
 
-  const existingProduct =
-    (batch.product_id && batches.find((b) => b.product_id === batch.product_id)) ||
-    batches.find((b) => b.product_name.toLowerCase() === productName.toLowerCase())
-
-  const productId =
-    batch.product_id ||
-    existingProduct?.product_id ||
-    `PRD${String(
-      batches.reduce(
-        (max, b) => Math.max(max, Number(String(b.product_id).replace(/\D/g, '')) || 0),
-        0
-      ) + 1
-    ).padStart(3, '0')}`
-
-  const batchNumber =
-    batches.reduce(
-      (max, b) => Math.max(max, Number(String(b.batch_id).replace(/\D/g, '')) || 0),
-      0
-    ) + 1
-
-  const supplierId =
-    batch.supplier_id === '' || batch.supplier_id == null ? null : Number(batch.supplier_id)
-
-  const saved = {
-    batch_id: `BTC${String(batchNumber).padStart(5, '0')}`,
-    product_id: productId,
-    // Nama dan kategori mengikuti produk yang sudah terdaftar (satu produk, satu kategori).
-    product_name: existingProduct?.product_name || productName,
-    category: existingProduct?.category || category,
-    unit_price: price,
-    batch_number: String(batch.batch_number || '').trim(),
-    initial_stock: stock,
-    quantity_sold: 0,
-    current_stock: stock,
-    entry_date: entryDate,
-    expiry_date: expiry,
-    supplier_id: supplierId,
-    supplier_name: supplierNameOf(supplierId, batch.supplier_name),
-    ...expiryInfo(expiry, stock),
+  if (!category) {
+    fail('Kategori produk wajib diisi.');
   }
 
-  write(KEYS.batches, [saved, ...batches])
-  return clone(saved)
-}
-
-export async function updateBatch(batchId, batch) {
-  const batches = await getBatches()
-  const index = batches.findIndex((b) => b.batch_id === batchId)
-  if (index === -1) fail('Batch tidak ditemukan.')
-
-  const { productName, category, stock, price, expiry } = cleanBatchInput(batch)
-  const old = batches[index]
-
-  const entryDate = String(old.entry_date || '').slice(0, 10)
-  if (entryDate && expiry <= entryDate) {
-    fail(
-      `Tanggal kedaluwarsa harus setelah tanggal masuk batch (${entryDate.split('-').reverse().join('/')}).`
-    )
+  if (!Number.isInteger(stock) || stock < 1) {
+    fail('Jumlah stok harus berupa bilangan bulat minimal 1.');
   }
 
-  const nameUsedByOtherProduct = batches.some(
-    (b) =>
-      b.product_id !== old.product_id &&
-      String(b.product_name).toLowerCase() === productName.toLowerCase()
-  )
-  if (nameUsedByOtherProduct) fail('Nama produk sudah dipakai produk lain.')
-
-  const supplierId =
-    batch.supplier_id === '' || batch.supplier_id == null ? null : Number(batch.supplier_id)
-  const { days_until_expiry, status } = expiryInfo(expiry, stock)
-
-  // priority_sale_flag sengaja tidak diubah di sini: nilainya berasal dari data
-  // awal atau hasil prediksi tim AI, bukan dari perhitungan lokal.
-  const saved = {
-    ...old,
-    product_name: productName,
-    category: category || old.category,
-    unit_price: price,
-    batch_number: String(batch.batch_number || old.batch_number || '').trim(),
-    current_stock: stock,
-    // Seperti pada data awal: stok awal = stok sekarang + jumlah terjual.
-    initial_stock: stock + (Number(old.quantity_sold) || 0),
-    expiry_date: expiry,
-    supplier_id: supplierId,
-    supplier_name: supplierNameOf(supplierId, batch.supplier_name),
-    days_until_expiry,
-    status,
+  if (!Number.isFinite(price) || price < 0) {
+    fail('Harga tidak valid.');
   }
 
-  // Nama dan kategori melekat pada produk, jadi berlaku untuk semua batch produk yang sama.
-  write(
-    KEYS.batches,
-    batches.map((item, position) => {
-      if (position === index) return saved
-      if (item.product_id !== saved.product_id) return item
-      return { ...item, product_name: saved.product_name, category: saved.category }
-    })
-  )
-  return clone(saved)
+  if (!expiry) {
+    fail('Tanggal kedaluwarsa wajib diisi.');
+  }
+
+  return {
+    productName,
+    category,
+    stock,
+    price,
+    expiry,
+  };
 }
 
 
- // ---------------------------------------------------------------------
- // Supplier - menggunakan PostgreSQL melalui backend
- // ---------------------------------------------------------------------
+// HELPER REQUEST BARANG MASUK
+const BARANG_MASUK_API =
+  'http://127.0.0.1:5000/api/barangmasuk';
 
-const SUPPLIER_API = 'http://127.0.0.1:5000/api/suppliers';
-
-async function supplierRequest(method = 'GET', data = null, id = '') {
+async function barangMasukRequest(
+  method = 'GET',
+  data = null,
+  endpoint = ''
+) {
   let response;
 
   try {
     response = await fetch(
-      `${SUPPLIER_API}${id ? `/${id}` : ''}`,
+      `${BARANG_MASUK_API}${endpoint}`,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
         },
-        ...(data ? { body: JSON.stringify(data) } : {}),
+        ...(data !== null
+          ? { body: JSON.stringify(data) }
+          : {}),
       }
     );
   } catch {
@@ -356,27 +249,470 @@ async function supplierRequest(method = 'GET', data = null, id = '') {
 
   if (!response.ok) {
     throw new Error(
-      result.message || 'Permintaan data supplier gagal.'
+      result.message ||
+      result.error ||
+      'Permintaan barang masuk gagal.'
     );
   }
 
   return result;
 }
 
-// Mengambil semua supplier
-export async function getSuppliers() {
-  const result = await supplierRequest('GET');
 
-  if (!Array.isArray(result)) {
-    throw new Error('Format data supplier dari server tidak valid.');
+// HELPER REQUEST PENJUALAN
+const PENJUALAN_API =
+  'http://127.0.0.1:5000/api/penjualan';
+
+async function penjualanRequest(
+  method = 'GET',
+  data = null,
+  endpoint = ''
+) {
+  let response;
+
+  try {
+    response = await fetch(
+      `${PENJUALAN_API}${endpoint}`,
+      {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        ...(data !== null
+          ? { body: JSON.stringify(data) }
+          : {}),
+      }
+    );
+  } catch {
+    throw new Error(
+      'Backend tidak dapat dihubungi. Pastikan server berjalan.'
+    );
+  }
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('Respons dari server tidak valid.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      result.message ||
+      result.error ||
+      'Permintaan penjualan gagal.'
+    );
   }
 
   return result;
 }
 
-// Menambahkan supplier
+
+// BARANG MASUK - POSTGRESQL
+export async function getBarangMasuk() {
+  const result = await barangMasukRequest('GET');
+
+  const rows = Array.isArray(result)
+    ? result
+    : result?.data;
+
+  if (!Array.isArray(rows)) {
+    throw new Error(
+      'Format data barang masuk dari server tidak valid.'
+    );
+  }
+
+  return rows.map((item) => {
+    const expiryDate = String(
+      item.expiry_date || ''
+    ).slice(0, 10);
+
+    return {
+      ...item,
+      barang_masuk_id: Number(item.barang_masuk_id),
+      batch_id: String(item.batch_id ?? ''),
+      product_id: Number(item.product_id),
+      supplier_id:
+        item.supplier_id === null ||
+        item.supplier_id === undefined
+          ? null
+          : Number(item.supplier_id),
+      initial_stock: Number(item.initial_stock || 0),
+      current_stock: Number(item.current_stock || 0),
+      unit_price: Number(item.unit_price || 0),
+      quantity: Number(item.quantity || 0),
+      entry_date: String(
+        item.entry_date || ''
+      ).slice(0, 10),
+      expiry_date: expiryDate,
+      ...expiryInfo(
+        expiryDate,
+        Number(item.current_stock || 0)
+      ),
+    };
+  });
+}
+
+export async function createBarangMasuk(batch) {
+  const {
+    productName,
+    category,
+    stock,
+    price,
+    expiry,
+  } = cleanBatchInput(batch);
+
+  const entryDate = normalizeDate(batch.received_at);
+
+  if (!entryDate) {
+    fail('Tanggal penerimaan wajib diisi.');
+  }
+
+  if (entryDate > todayText()) {
+    fail('Tanggal penerimaan tidak boleh lebih dari hari ini.');
+  }
+
+  if (expiry <= entryDate) {
+    fail(
+      'Tanggal kedaluwarsa harus setelah tanggal penerimaan.'
+    );
+  }
+
+  const supplierId = Number(batch.supplier_id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    fail('Supplier wajib dipilih.');
+  }
+
+  const batchNumber = String(
+    batch.batch_number || ''
+  ).trim();
+
+  if (!batchNumber) {
+    fail('Nomor batch wajib diisi.');
+  }
+
+  const payload = {
+    product_id: batch.product_id || null,
+    product_name: productName,
+    category,
+    batch_number: batchNumber,
+    current_stock: stock,
+    unit_price: price,
+    expiry_date: expiry,
+    received_at: entryDate,
+    supplier_id: supplierId,
+  };
+
+  const result = await barangMasukRequest(
+    'POST',
+    payload
+  );
+
+  if (result.success === false) {
+    throw new Error(
+      result.message || 'Barang masuk gagal disimpan.'
+    );
+  }
+
+  const history = await getBarangMasuk();
+
+  return (
+    history.find(
+      (item) =>
+        Number(item.barang_masuk_id) ===
+        Number(result.data?.barang_masuk_id)
+    ) || result.data
+  );
+}
+
+
+// BATCH / STOK - POSTGRESQL
+export async function getBatches() {
+  const [batches, salesResult] = await Promise.all([
+    getBarangMasuk(),
+    penjualanRequest('GET'),
+  ]);
+
+  const sales = Array.isArray(salesResult)
+    ? salesResult
+    : salesResult?.data;
+
+  if (!Array.isArray(sales)) {
+    throw new Error(
+      'Format data penjualan dari server tidak valid.'
+    );
+  }
+
+  const soldByBatch = {};
+
+  sales.forEach((sale) => {
+    const id = Number(sale.batch_id);
+
+    soldByBatch[id] =
+      (soldByBatch[id] || 0) +
+      Number(sale.quantity || 0);
+  });
+
+  return batches.map((batch) => ({
+    ...batch,
+    quantity_sold:
+      soldByBatch[Number(batch.batch_id)] || 0,
+  }));
+}
+
+export async function createBatch(batch) {
+  return await createBarangMasuk(batch);
+}
+
+export async function updateBatch(batchId, batch) {
+  const id = Number(batchId);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    fail('ID barang masuk tidak valid.');
+  }
+
+  const productName = String(
+    batch.product_name || ''
+  ).trim();
+
+  const category = String(
+    batch.category || ''
+  ).trim();
+
+  const batchNumber = String(
+    batch.batch_number || ''
+  ).trim();
+
+  const stock = Number(batch.current_stock);
+  const price = Number(batch.unit_price);
+  const expiry = normalizeDate(batch.expiry_date);
+
+  if (!productName) {
+    fail('Nama produk wajib diisi.');
+  }
+
+  if (!category) {
+    fail('Kategori produk wajib diisi.');
+  }
+
+  if (!batchNumber) {
+    fail('Nomor batch wajib diisi.');
+  }
+
+  if (!Number.isInteger(stock) || stock < 0) {
+    fail('Stok harus berupa bilangan bulat minimal 0.');
+  }
+
+  if (!Number.isFinite(price) || price < 0) {
+    fail('Harga tidak valid.');
+  }
+
+  if (!expiry) {
+    fail('Tanggal kedaluwarsa wajib diisi.');
+  }
+
+  const supplierId =
+    batch.supplier_id === '' ||
+    batch.supplier_id === null ||
+    batch.supplier_id === undefined
+      ? null
+      : Number(batch.supplier_id);
+
+  if (
+    supplierId !== null &&
+    (!Number.isInteger(supplierId) || supplierId <= 0)
+  ) {
+    fail('Supplier tidak valid.');
+  }
+
+  const payload = {
+    product_name: productName,
+    category,
+    batch_number: batchNumber,
+    current_stock: stock,
+    unit_price: price,
+    expiry_date: expiry,
+    supplier_id: supplierId,
+  };
+
+  const result = await barangMasukRequest(
+    'PATCH',
+    payload,
+    `/${id}`
+  );
+
+  if (result.success === false) {
+    fail(
+      result.message || 'Batch gagal diperbarui.'
+    );
+  }
+
+  const history = await getBarangMasuk();
+
+  return (
+    history.find(
+      (item) =>
+        Number(item.barang_masuk_id) === id
+    ) || result.data
+  );
+}
+
+
+// PENJUALAN - POSTGRESQL
+
+export async function createSale(sale) {
+  const batchId = Number(sale.batch_id);
+  const quantity = Number(sale.quantity);
+  const soldAt =
+    normalizeDate(sale.sold_at) || todayText();
+
+  if (!Number.isInteger(batchId) || batchId <= 0) {
+    fail('Batch tidak valid.');
+  }
+
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    fail('Jumlah terjual tidak valid.');
+  }
+
+  const batches = await getBarangMasuk();
+
+  const selectedBatch = batches.find(
+    (batch) => Number(batch.batch_id) === batchId
+  );
+
+  if (!selectedBatch) {
+    fail('Batch tidak ditemukan.');
+  }
+
+  const entryDate = normalizeDate(
+    selectedBatch.entry_date
+  );
+
+  if (!entryDate) {
+    fail('Tanggal masuk batch tidak ditemukan.');
+  }
+
+  if (soldAt < entryDate) {
+    fail(
+      'Tanggal penjualan tidak boleh sebelum tanggal masuk batch.'
+    );
+  }
+
+  const result = await penjualanRequest(
+    'POST',
+    {
+      batch_id: batchId,
+      quantity,
+      sold_at: soldAt,
+    }
+  );
+
+  if (result.success === false) {
+    fail(
+      result.message || 'Penjualan gagal disimpan.'
+    );
+  }
+
+  return result.data;
+}
+
+export async function getSalesSummary(from, to) {
+  const params = new URLSearchParams();
+
+  if (from) {
+    params.set('from', from);
+  }
+
+  if (to) {
+    params.set('to', to);
+  }
+
+  const query = params.toString()
+    ? `?${params.toString()}`
+    : '';
+
+  const result = await penjualanRequest(
+    'GET',
+    null,
+    `/summary${query}`
+  );
+
+  return result.data;
+}
+
+
+// SUPPLIER - POSTGRESQL
+
+const SUPPLIER_API =
+  'http://127.0.0.1:5000/api/suppliers';
+
+async function supplierRequest(
+  method = 'GET',
+  data = null,
+  id = ''
+) {
+  let response;
+
+  try {
+    response = await fetch(
+      `${SUPPLIER_API}${id ? `/${id}` : ''}`,
+      {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        ...(data !== null
+          ? { body: JSON.stringify(data) }
+          : {}),
+      }
+    );
+  } catch {
+    throw new Error(
+      'Backend tidak dapat dihubungi. Pastikan server berjalan.'
+    );
+  }
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('Respons dari server tidak valid.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      result.message ||
+      result.error ||
+      'Permintaan data supplier gagal.'
+    );
+  }
+
+  return result;
+}
+
+export async function getSuppliers() {
+  const result = await supplierRequest('GET');
+
+  const rows = Array.isArray(result)
+    ? result
+    : result?.data;
+
+  if (!Array.isArray(rows)) {
+    throw new Error(
+      'Format data supplier dari server tidak valid.'
+    );
+  }
+
+  return rows;
+}
+
 export async function createSupplier(supplier) {
-  const name = String(supplier.name || '').trim();
+  const name = String(
+    supplier.name || ''
+  ).trim();
 
   if (!name) {
     fail('Nama supplier wajib diisi.');
@@ -384,16 +720,19 @@ export async function createSupplier(supplier) {
 
   return await supplierRequest('POST', {
     name,
-    contact_person: String(supplier.contact_person || '').trim(),
     phone: String(supplier.phone || '').trim(),
     email: String(supplier.email || '').trim(),
     address: String(supplier.address || '').trim(),
   });
 }
 
-// Memperbarui supplier
-export async function updateSupplier(supplierId, supplier) {
-  const name = String(supplier.name || '').trim();
+export async function updateSupplier(
+  supplierId,
+  supplier
+) {
+  const name = String(
+    supplier.name || ''
+  ).trim();
 
   if (!name) {
     fail('Nama supplier wajib diisi.');
@@ -403,7 +742,6 @@ export async function updateSupplier(supplierId, supplier) {
     'PATCH',
     {
       name,
-      contact_person: supplier.contact_person,
       phone: String(supplier.phone || '').trim(),
       email: String(supplier.email || '').trim(),
       address: String(supplier.address || '').trim(),
@@ -412,7 +750,6 @@ export async function updateSupplier(supplierId, supplier) {
   );
 }
 
-// Menghapus supplier
 export async function deleteSupplier(supplierId) {
   return await supplierRequest(
     'DELETE',
@@ -421,71 +758,18 @@ export async function deleteSupplier(supplierId) {
   );
 }
 
-// ---------------------------------------------------------------------
-// Penjualan
-// ---------------------------------------------------------------------
 
-export async function createSale(sale) {
-  const batches = await getBatches()
-  const index = batches.findIndex((b) => b.batch_id === sale.batch_id)
-  if (index === -1) fail('Batch tidak ditemukan.')
+// KARYAWAN DAN ADMIN - POSTGRESQL
 
-  const quantity = Number(sale.quantity)
-  const batch = batches[index]
-  const soldAt = normalizeDate(sale.sold_at) || todayText()
+const KARYAWAN_API =
+  'http://127.0.0.1:5000/api/karyawan';
 
-  if (!Number.isInteger(quantity) || quantity <= 0) fail('Jumlah terjual tidak valid.')
-  if (batch.status === 'KADALUARSA') fail('Batch sudah kedaluwarsa dan tidak dapat dijual.')
-  if (quantity > Number(batch.current_stock)) fail('Jumlah melebihi stok yang tersedia.')
-  if (soldAt > todayText()) fail('Tanggal penjualan tidak boleh lebih dari hari ini.')
-  if (batch.entry_date && soldAt < String(batch.entry_date).slice(0, 10)) {
-    fail('Tanggal penjualan tidak boleh sebelum tanggal masuk batch.')
-  }
-
-  batches[index] = {
-    ...batch,
-    current_stock: Number(batch.current_stock) - quantity,
-    quantity_sold: (Number(batch.quantity_sold) || 0) + quantity,
-  }
-  write(KEYS.batches, batches)
-
-  const sales = read(KEYS.sales, [])
-  const saved = {
-    sale_id: nextNumber(sales, 'sale_id'),
-    batch_id: batch.batch_id,
-    product_name: batch.product_name,
-    quantity,
-    unit_price: Number(batch.unit_price),
-    total: quantity * Number(batch.unit_price),
-    sold_at: soldAt,
-  }
-  write(KEYS.sales, [...sales, saved])
-  return clone(saved)
-}
-
-export async function getSalesSummary(from, to) {
-  const sales = read(KEYS.sales, []).filter(
-    (s) => (!from || s.sold_at >= from) && (!to || s.sold_at <= to)
-  )
-
-  const revenue = sales.reduce((sum, s) => sum + Number(s.total || 0), 0)
-
-  return {
-    revenue,
-    gross_revenue: revenue,
-    transaction_count: sales.length,
-    quantity_sold: sales.reduce((sum, s) => sum + Number(s.quantity || 0), 0),
-  }
-}
-
-// ---------------------------------------------------------------------
-// Akun karyawan & admin - menggunakan PostgreSQL melalui backend
-// ---------------------------------------------------------------------
-
-const KARYAWAN_API = 'http://127.0.0.1:5000/api/karyawan'
-
-async function karyawanRequest(method = 'GET', data = null, id = '') {
-  let response
+async function karyawanRequest(
+  method = 'GET',
+  data = null,
+  id = ''
+) {
+  let response;
 
   try {
     response = await fetch(
@@ -495,34 +779,41 @@ async function karyawanRequest(method = 'GET', data = null, id = '') {
         headers: {
           'Content-Type': 'application/json',
         },
-        ...(data ? { body: JSON.stringify(data) } : {}),
+        ...(data !== null
+          ? { body: JSON.stringify(data) }
+          : {}),
       }
-    )
+    );
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
-    )
+    );
   }
 
-  let result
+  let result;
 
   try {
-    result = await response.json()
+    result = await response.json();
   } catch {
-    throw new Error('Respons dari server tidak valid.')
+    throw new Error('Respons dari server tidak valid.');
   }
 
   if (!response.ok) {
     throw new Error(
-      result.message || 'Permintaan data karyawan gagal.'
-    )
+      result.message ||
+      result.error ||
+      'Permintaan data karyawan gagal.'
+    );
   }
 
-  return result
+  return result;
 }
 
-// Menyesuaikan format data backend dengan frontend
 function formatKaryawan(item) {
+  if (!item) {
+    return item;
+  }
+
   return {
     ...item,
     karyawan_id: item.user_id ?? item.id,
@@ -532,159 +823,213 @@ function formatKaryawan(item) {
     phone: item.phone || '',
     email: item.email || '',
     username: item.username || '',
-  }
+  };
 }
 
-// Mengambil semua data karyawan
 export async function getKaryawan() {
-  const result = await karyawanRequest('GET')
+  const result = await karyawanRequest('GET');
 
-  if (!Array.isArray(result)) {
-    throw new Error('Format data karyawan dari server tidak valid.')
+  const rows = Array.isArray(result)
+    ? result
+    : result?.data;
+
+  if (!Array.isArray(rows)) {
+    throw new Error(
+      'Format data karyawan dari server tidak valid.'
+    );
   }
 
-  return result.map(formatKaryawan)
+  return rows.map(formatKaryawan);
 }
 
-// Menambahkan akun karyawan atau admin
 export async function createKaryawan(karyawan) {
   const fullName = String(
     karyawan.full_name || karyawan.name || ''
-  ).trim()
+  ).trim();
 
-  const username = String(karyawan.username || '').trim()
-  const email = String(karyawan.email || '').trim()
-  const password = String(karyawan.password || '')
+  const username = String(
+    karyawan.username || ''
+  ).trim();
 
-  if (!fullName) fail('Nama lengkap wajib diisi.')
-  if (!username) fail('Username wajib diisi.')
-  if (!email) fail('Email wajib diisi.')
-  if (password.length < 8) {
-    fail('Password minimal 8 karakter.')
+  const email = String(
+    karyawan.email || ''
+  ).trim();
+
+  const password = String(
+    karyawan.password || ''
+  );
+
+  if (!fullName) {
+    fail('Nama lengkap wajib diisi.');
   }
 
-  const result = await karyawanRequest('POST', {
-    name: fullName,
-    username,
-    email,
-    password,
-    phone: String(karyawan.phone || '').trim(),
-    role: karyawan.role === 'admin' ? 'admin' : 'employee',
-    status: 'active',
-  })
+  if (!username) {
+    fail('Username wajib diisi.');
+  }
 
-  return formatKaryawan(result)
+  if (!email) {
+    fail('Email wajib diisi.');
+  }
+
+  if (password.length < 8) {
+    fail('Password minimal 8 karakter.');
+  }
+
+  const result = await karyawanRequest(
+    'POST',
+    {
+      name: fullName,
+      username,
+      email,
+      password,
+      phone: String(karyawan.phone || '').trim(),
+      role:
+        karyawan.role === 'admin'
+          ? 'admin'
+          : 'employee',
+      status: 'active',
+    }
+  );
+
+  return formatKaryawan(result.data || result);
 }
 
-// Memperbarui akun karyawan atau admin
-export async function updateKaryawan(karyawanId, karyawan) {
+export async function updateKaryawan(
+  karyawanId,
+  karyawan
+) {
   const fullName = String(
     karyawan.full_name || karyawan.name || ''
-  ).trim()
+  ).trim();
 
-  const username = String(karyawan.username || '').trim()
-  const email = String(karyawan.email || '').trim()
+  const username = String(
+    karyawan.username || ''
+  ).trim();
 
-  if (!fullName) fail('Nama lengkap wajib diisi.')
-  if (!username) fail('Username wajib diisi.')
-  if (!email) fail('Email wajib diisi.')
+  const email = String(
+    karyawan.email || ''
+  ).trim();
+
+  if (!fullName) {
+    fail('Nama lengkap wajib diisi.');
+  }
+
+  if (!username) {
+    fail('Username wajib diisi.');
+  }
+
+  if (!email) {
+    fail('Email wajib diisi.');
+  }
 
   const data = {
     name: fullName,
     username,
     email,
     phone: String(karyawan.phone || '').trim(),
-    role: karyawan.role === 'admin' ? 'admin' : 'employee',
-  }
+    role:
+      karyawan.role === 'admin'
+        ? 'admin'
+        : 'employee',
+  };
 
   if (karyawan.status) {
-    data.status = karyawan.status
+    data.status = karyawan.status;
   }
 
   if (karyawan.password) {
-    data.password = String(karyawan.password)
+    data.password = String(karyawan.password);
   }
 
   const result = await karyawanRequest(
     'PATCH',
     data,
     karyawanId
-  )
+  );
 
-  return formatKaryawan(result)
+  return formatKaryawan(result.data || result);
 }
 
-// Menghapus akun karyawan atau admin
 export async function deleteKaryawan(karyawanId) {
   return await karyawanRequest(
     'DELETE',
     null,
     karyawanId
-  )
+  );
 }
 
 
- // ---------------------------------------------------------------------
- // Login & pendaftaran
- // ---------------------------------------------------------------------
+// LOGIN DAN PENDAFTARAN
 
-const AUTH_API = 'http://127.0.0.1:5000/api/auth'
+const AUTH_API =
+  'http://127.0.0.1:5000/api/auth';
 
 async function authRequest(endpoint, data) {
-  let response
+  let response;
 
   try {
-    response = await fetch(`${AUTH_API}/${endpoint}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(data),
-    })
+    response = await fetch(
+      `${AUTH_API}/${endpoint}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(data),
+      }
+    );
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
-    )
+    );
   }
 
-  const result = await response.json()
+  let result;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('Respons dari server tidak valid.');
+  }
 
   if (!response.ok) {
     throw new Error(
-      result.message || 'Permintaan gagal diproses.'
-    )
+      result.message ||
+      result.error ||
+      'Permintaan gagal diproses.'
+    );
   }
 
-  return result
+  return result;
 }
 
 export async function loginUser(credentials) {
   const identifier = String(
-    credentials.username || credentials.email || ''
-  ).trim()
+    credentials.username ||
+    credentials.email ||
+    ''
+  ).trim();
 
-  const password = String(credentials.password || '')
+  const password = String(
+    credentials.password || ''
+  );
 
   if (!identifier || !password) {
-    fail('Username/email dan password wajib diisi.')
+    fail('Username/email dan password wajib diisi.');
   }
 
-  const result = await authRequest('login', {
+  return await authRequest('login', {
     email: identifier,
     username: identifier,
     password,
-  })
-
-  return result
+  });
 }
 
 export async function registerUser(data) {
-  const result = await authRequest('register', {
+  return await authRequest('register', {
     name: data.name || data.full_name || '',
     username: data.username || '',
     email: data.email || '',
     password: data.password || '',
-  })
-
-  return result
+  });
 }
