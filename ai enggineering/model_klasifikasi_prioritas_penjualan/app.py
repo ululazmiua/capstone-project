@@ -11,7 +11,7 @@ import os
 
 import joblib
 import pandas as pd
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 
 FOLDER = os.path.dirname(os.path.abspath(__file__))
 MODEL_DEFAULT = os.environ.get("MODEL_PATH", os.path.join(FOLDER, "tuning_classification.joblib"))
@@ -28,6 +28,24 @@ KOLOM_DEFAULT = [
 ]
 
 ANGKA_TIDAK_NEGATIF = ["unit_price", "initial_stock", "quantity_sold", "current_stock"]
+
+# Halaman Swagger UI. Asetnya diambil dari CDN, jadi browser perlu internet.
+SWAGGER_HTML = """<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>Swagger - Royal PetCare API</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css">
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script>
+    SwaggerUIBundle({ url: "/openapi.json", dom_id: "#swagger-ui" });
+  </script>
+</body>
+</html>
+"""
 
 
 def muat_model(path):
@@ -112,6 +130,14 @@ def create_app(model_path=MODEL_DEFAULT):
     app = Flask(__name__)
     model = muat_model(model_path)
     penyiap = Penyiap(model) if model is not None else None
+
+    @app.get("/docs")
+    def docs():
+        return SWAGGER_HTML
+
+    @app.get("/openapi.json")
+    def openapi_spec():
+        return send_from_directory(FOLDER, "openapi.json", mimetype="application/json")
 
     @app.post("/api/v1/predict")
     def predict():

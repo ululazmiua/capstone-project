@@ -1,0 +1,509 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Royal PetCare - Ai Engineering",
+    "version": "1.0.0",
+    "description": "RESTful API klasifikasi prioritas penjualan produk Royal PetCare.\n\n**Alur:** backend mengirim data batch → API memanggil model Random Forest → API membalas apakah batch perlu diprioritaskan untuk dijual.\n\n**Catatan:**\n- Satu request bisa berisi banyak data di `items`.\n- Urutan `results` sama dengan urutan `items`.\n- Satu data tidak valid membuat seluruh request ditolak (422).",
+    "contact": {
+      "name": "Ulul Azmi",
+      "email": "ululazmiua02@gmail.com",
+      "url": "https://ululazmiua02.github.io/"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Server yang sedang menampilkan dokumentasi ini"
+    },
+    {
+      "url": "http://{host}:{port}",
+      "description": "Server lain (butuh CORS jika beda alamat dari halaman ini)",
+      "variables": {
+        "host": {
+          "default": "localhost",
+          "description": "Nama host atau alamat IP"
+        },
+        "port": {
+          "default": "5001",
+          "description": "Port API"
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Prediksi",
+      "description": "Klasifikasi prioritas penjualan batch produk"
+    }
+  ],
+  "paths": {
+    "/api/v1/predict": {
+      "post": {
+        "tags": [
+          "Prediksi"
+        ],
+        "summary": "Prediksi prioritas penjualan batch produk",
+        "description": "Bisa mengirim satu atau banyak item sekaligus. Urutan `results` sama\ndengan urutan `items`. Jika ada satu saja item yang tidak valid,\nseluruh request ditolak (422).\n\n\nContoh nilai pada response hanya ilustrasi.",
+        "operationId": "predictPrioritySale",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              },
+              "examples": {
+                "satuData": {
+                  "summary": "Satu data",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P001",
+                        "batch_id": "B001",
+                        "category": "Snack",
+                        "unit_price": 25000,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 30
+                      }
+                    ]
+                  }
+                },
+                "banyakData": {
+                  "summary": "Banyak data sekaligus",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P001",
+                        "batch_id": "B001",
+                        "category": "Snack",
+                        "unit_price": 25000,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 30
+                      },
+                      {
+                        "product_id": "P002",
+                        "batch_id": "B002",
+                        "category": "Susu",
+                        "unit_price": 40000,
+                        "initial_stock": 50,
+                        "quantity_sold": 45,
+                        "current_stock": 5,
+                        "days_until_expiry": 200
+                      },
+                      {
+                        "product_id": "P003",
+                        "batch_id": "B003",
+                        "category": "Vitamin & Suplemen",
+                        "unit_price": 85000,
+                        "initial_stock": 60,
+                        "quantity_sold": 10,
+                        "current_stock": 50,
+                        "days_until_expiry": -3
+                      }
+                    ]
+                  }
+                },
+                "tidakValid": {
+                  "summary": "Data tidak valid (menghasilkan 422)",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P001",
+                        "batch_id": "B001",
+                        "category": "Mainan",
+                        "unit_price": -1,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 30
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prediksi berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                },
+                "examples": {
+                  "satuData": {
+                    "summary": "Hasil satu data",
+                    "value": {
+                      "status": "success",
+                      "results": [
+                        {
+                          "product_id": "P001",
+                          "batch_id": "B001",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.87
+                        }
+                      ]
+                    }
+                  },
+                  "banyakData": {
+                    "summary": "Hasil banyak data",
+                    "value": {
+                      "status": "success",
+                      "results": [
+                        {
+                          "product_id": "P001",
+                          "batch_id": "B001",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.87
+                        },
+                        {
+                          "product_id": "P002",
+                          "batch_id": "B002",
+                          "priority_sale_flag": false,
+                          "priority_label": "bukan_prioritas",
+                          "probability": 0.12
+                        },
+                        {
+                          "product_id": "P003",
+                          "batch_id": "B003",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.93
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body bukan objek JSON yang valid, atau `items` kosong / bukan array",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "bukanJson": {
+                    "summary": "Body bukan JSON",
+                    "value": {
+                      "status": "error",
+                      "message": "Body harus JSON yang valid"
+                    }
+                  },
+                  "itemsKosong": {
+                    "summary": "items kosong",
+                    "value": {
+                      "status": "error",
+                      "message": "Field 'items' wajib berisi minimal 1 data"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ada item yang tidak lolos validasi. `index` dimulai dari 0.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "examples": {
+                  "nilaiSalah": {
+                    "summary": "Kategori dan harga salah",
+                    "value": {
+                      "errors": [
+                        {
+                          "index": 0,
+                          "message": "category 'Mainan' tidak dikenal. Pilihan: Makanan Basah, Makanan Kering, Perawatan, Snack, Susu, Vitamin & Suplemen"
+                        },
+                        {
+                          "index": 0,
+                          "message": "unit_price tidak boleh negatif"
+                        }
+                      ],
+                      "message": "Data tidak valid",
+                      "status": "error"
+                    }
+                  },
+                  "fieldKosong": {
+                    "summary": "Field wajib tidak diisi",
+                    "value": {
+                      "errors": [
+                        {
+                          "index": 0,
+                          "message": "current_stock wajib diisi"
+                        }
+                      ],
+                      "message": "Data tidak valid",
+                      "status": "error"
+                    }
+                  },
+                  "stokTidakLogis": {
+                    "summary": "Stok tidak logis",
+                    "value": {
+                      "errors": [
+                        {
+                          "index": 0,
+                          "message": "quantity_sold tidak boleh lebih besar dari initial_stock"
+                        }
+                      ],
+                      "message": "Data tidak valid",
+                      "status": "error"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Prediksi gagal (data tidak cocok dengan model)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionError"
+                },
+                "example": {
+                  "status": "error",
+                  "message": "Prediksi gagal, cek kecocokan data dengan model",
+                  "detail": "pesan error dari Python"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "File model belum dimuat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "status": "error",
+                  "message": "Model belum dimuat. Pastikan file tuning_classification.joblib ada di folder yang sama dengan app.py"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PredictRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "category",
+          "unit_price",
+          "initial_stock",
+          "quantity_sold",
+          "current_stock",
+          "days_until_expiry"
+        ],
+        "properties": {
+          "product_id": {
+            "description": "Opsional, dikembalikan apa adanya di response",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true
+          },
+          "batch_id": {
+            "description": "Opsional, dikembalikan apa adanya di response",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "description": "Tidak membedakan huruf besar/kecil. Pilihan: Makanan Basah,\nMakanan Kering, Perawatan, Snack, Susu, Vitamin & Suplemen.\n(Daftar mengikuti kolom yang tersimpan di model.)\n",
+            "example": "Snack"
+          },
+          "unit_price": {
+            "type": "number",
+            "minimum": 0,
+            "example": 25000
+          },
+          "initial_stock": {
+            "type": "number",
+            "minimum": 0,
+            "example": 100
+          },
+          "quantity_sold": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Tidak boleh lebih besar dari initial_stock",
+            "example": 20
+          },
+          "current_stock": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Tidak boleh lebih besar dari initial_stock",
+            "example": 80
+          },
+          "days_until_expiry": {
+            "type": "number",
+            "description": "Boleh negatif (sudah lewat kedaluwarsa)",
+            "example": 30
+          }
+        }
+      },
+      "PredictResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Result"
+            }
+          }
+        }
+      },
+      "Result": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true
+          },
+          "batch_id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true
+          },
+          "priority_sale_flag": {
+            "type": "boolean"
+          },
+          "priority_label": {
+            "type": "string",
+            "enum": [
+              "prioritas",
+              "bukan_prioritas"
+            ]
+          },
+          "probability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Peluang kelas \"prioritas\" (True), bukan peluang label yang terpilih"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidationError": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PredictionError": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
