@@ -77,12 +77,12 @@ export default function Register({ onBackToLogin }) {
     }
 
     if (!cleanName || !cleanEmail || !password) {
-      setError('Nama lengkap, email, dan kata sandi wajib diisi.')
+      setError('Nama lengkap, email, dan password wajib diisi.')
       return
     }
 
     if (password.length < 8) {
-      setError('Kata sandi minimal 8 karakter.')
+      setError('Password minimal 8 karakter.')
       return
     }
 
@@ -224,8 +224,8 @@ export default function Register({ onBackToLogin }) {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                  title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  title={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                   className="absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 rounded-lg p-1 text-[#52685f] transition hover:bg-[#f0f4f2] hover:text-[#104b6b]"
                 >
                   <EyeIcon open={showPassword} />
@@ -252,10 +252,10 @@ export default function Register({ onBackToLogin }) {
                   type="button"
                   onClick={() => setShowPasswordConfirmation((prev) => !prev)}
                   aria-label={
-                    showPasswordConfirmation ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+                    showPasswordConfirmation ? 'Sembunyikan password' : 'Tampilkan password'
                   }
                   title={
-                    showPasswordConfirmation ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+                    showPasswordConfirmation ? 'Sembunyikan password' : 'Tampilkan password'
                   }
                   className="absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 rounded-lg p-1 text-[#52685f] transition hover:bg-[#f0f4f2] hover:text-[#104b6b]"
                 >

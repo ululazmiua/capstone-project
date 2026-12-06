@@ -8,6 +8,7 @@ export default function DashboardLayout({
   onLogout,
   state,
   onReload,
+  badges = {},
 }) {
   const isAdmin = role === 'admin'
   const profileName =
@@ -76,8 +77,18 @@ export default function DashboardLayout({
                     />
                   </svg>
                   <span>{label}</span>
+                  {badges[path] > 0 && (
+                    <span
+                      className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#e5484d] px-1.5 text-[11px] font-bold leading-none text-white"
+                      aria-label={`${badges[path]} menunggu`}
+                    >
+                      {badges[path]}
+                    </span>
+                  )}
                   {isActive && (
-                    <span className="ml-auto hidden h-1.5 w-1.5 rounded-full bg-[#19a8ce] md:block" />
+                    <span
+                      className={`${badges[path] > 0 ? 'ml-1' : 'ml-auto'} hidden h-1.5 w-1.5 rounded-full bg-[#19a8ce] md:block`}
+                    />
                   )}
                 </>
               )}

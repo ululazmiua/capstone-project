@@ -121,7 +121,7 @@ function KaryawanDialog({ initial, busy, error, onClose, onSave }) {
                 : 'Tambah akun pengguna'}
             </h3>
             <p className="text-xs text-[#788984]">
-              Atur informasi akun dan role akses.
+              Atur informasi akun dan role.
             </p>
           </div>
 
@@ -180,7 +180,7 @@ function KaryawanDialog({ initial, busy, error, onClose, onSave }) {
           </label>
 
           <label className="text-xs font-semibold text-[#52685f]">
-            Role akses
+            Role
             <select
               className={inputClass}
               value={form.role}
@@ -219,7 +219,7 @@ function KaryawanDialog({ initial, busy, error, onClose, onSave }) {
 
           {form.karyawan_id && (
             <label className="text-xs font-semibold text-[#52685f] sm:col-span-2">
-              Status akses
+              Status
               <select
                 className={inputClass}
                 value={form.status}
@@ -265,7 +265,7 @@ function KaryawanDialog({ initial, busy, error, onClose, onSave }) {
   )
 }
 
-export default function AdminKaryawan() {
+export default function AdminKaryawan({ onPendingChange }) {
   const [daftarKaryawan, setDaftarKaryawan] = useState([])
   const [karyawanState, setKaryawanState] = useState('loading')
   const [karyawanError, setKaryawanError] = useState('')
@@ -280,6 +280,14 @@ export default function AdminKaryawan() {
   const rejectedRegistrations = daftarKaryawan.filter(
     (karyawan) => karyawan.status === 'rejected'
   )
+  const pendingTotal = pendingRegistrations.length
+
+  useEffect(() => {
+    if (karyawanState === 'ok') {
+      onPendingChange?.(pendingTotal)
+    }
+  }, [karyawanState, pendingTotal, onPendingChange])
+
   const userAccounts = daftarKaryawan.filter(
     (karyawan) =>
       karyawan.status === 'active' || karyawan.status === 'inactive'
@@ -476,7 +484,7 @@ export default function AdminKaryawan() {
       )
       setNotice(
         label === 'akun'
-          ? 'Akses akun berhasil dihapus.'
+          ? 'Akun berhasil dihapus.'
           : 'Riwayat penolakan berhasil dihapus.'
       )
       window.setTimeout(() => setNotice(''), 2500)
@@ -496,7 +504,7 @@ export default function AdminKaryawan() {
           Kelola Karyawan
         </h2>
         <p className="mt-[7px] text-sm text-[#788984]">
-          Atur akun dan role akses admin atau karyawan.
+          Atur akun dan role admin atau karyawan.
         </p>
       </div>
 
@@ -553,7 +561,7 @@ export default function AdminKaryawan() {
                         <th className="py-3 pr-3">Username</th>
                         <th className="py-3 pr-3">Email</th>
                         <th className="py-3 pr-3">Diajukan</th>
-                        <th className="py-3">Tindakan</th>
+                        <th className="py-3">Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -676,7 +684,7 @@ export default function AdminKaryawan() {
               <div>
                 <h3 className="text-[15px] font-bold">Akun pengguna</h3>
                 <p className="mt-1 text-xs text-[#788984]">
-                  Kelola akun dan role akses untuk admin maupun operasional karyawan.
+                  Kelola akun dan role untuk admin maupun operasional karyawan.
                 </p>
               </div>
               <button

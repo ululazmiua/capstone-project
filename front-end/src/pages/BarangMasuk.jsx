@@ -1,9 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { getBarangMasuk } from '../api.js'
 import { CATEGORIES, fmtDate, rp } from '../util.js'
 
 const controlClass =
   'mt-1 w-full rounded-[10px] border border-[#dfe7e1] bg-white px-3 py-2.5 text-sm text-[#19352e] outline-none focus:border-[#7eae96] focus:shadow-[0_0_0_3px_rgba(23,115,91,0.1)]'
 const PAGE_SIZE = 20
+const MAX_BATCH_SEQUENCE = 999
+
+const lockedClass =
+  'block w-full rounded-[10px] border border-[#dfe7e1] bg-[#f5f8f6] px-3 py-2.5 text-sm outline-none'
 
 const today = () => {
   const date = new Date()
@@ -16,12 +21,61 @@ const today = () => {
 const getSupplierId = (supplier) =>
   supplier.id ?? supplier.supplier_id
 
+
+function batchPrefix(productName) {
+  const firstWord =
+    String(productName || '')
+      .trim()
+      .split(/\s+/)
+      .find((word) => /[A-Za-z0-9]/.test(word)) || ''
+
+  return firstWord
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 3)
+}
+
+function batchHeadText(productName, receivedAt) {
+  const code = batchPrefix(productName)
+  const month = String(receivedAt || '').slice(0, 7).replace('-', '')
+
+  return code && month.length === 6 ? `${code}-${month}-` : ''
+}
+
+// Nomor urut terkecil yang belum dipakai untuk awalan + bulan ini.
+// Nomor batch dengan format lain (mis. data lama) diabaikan.
+function nextBatchNumber(head, batchNumbers) {
+  if (!head) return ''
+
+  const headUpper = head.toUpperCase()
+  const used = new Set()
+
+  batchNumbers.forEach((value) => {
+    const text = String(value || '').trim().toUpperCase()
+    const tail = text.slice(headUpper.length)
+
+    if (text.startsWith(headUpper) && /^\d{3}$/.test(tail)) {
+      used.add(Number(tail))
+    }
+  })
+
+  for (let number = 1; number <= MAX_BATCH_SEQUENCE; number += 1) {
+    if (!used.has(number)) {
+      return `${head}${String(number).padStart(3, '0')}`
+    }
+  }
+
+  return ''
+}
+
+const isDuplicateBatchError = (error) =>
+  /sudah digunakan|duplikat|duplicate/i.test(String(error?.message || ''))
+
 function newReceipt() {
   return {
     product_id: '',
     product_name: '',
     category: '',
-    batch_number: '',
     current_stock: '',
     unit_price: '',
     expiry_date: '',
@@ -31,19 +85,48 @@ function newReceipt() {
   }
 }
 
+// Label kecil pada kolom yang terisi otomatis
+function AutoBadge() {
+  return (
+    <span
+      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full bg-[#e3f1ea] px-2.5 py-0.5 text-[11px] font-bold text-[#17735b]"
+      aria-hidden="true"
+    >
+      Otomatis
+    </span>
+  )
+}
+
 // Form pop-up untuk mencatat barang masuk
 function ReceiptForm({
   products,
   suppliers,
+  batchNumbers,
   initialMode,
   onClose,
   onSubmit,
+  onSaved,
   onGoToSuppliers,
 }) {
   const [form, setForm] = useState(newReceipt)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState(null)
   const [productQuery, setProductQuery] = useState('')
+  const [freshNumbers, setFreshNumbers] = useState([])
+
+  useEffect(() => {
+    let active = true
+
+    getBarangMasuk()
+      .then((rows) => {
+        if (active) setFreshNumbers(rows.map((row) => row.batch_number))
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const isNewProduct = initialMode === 'new'
 
@@ -99,6 +182,38 @@ function ReceiptForm({
   const productNotFound =
     !isNewProduct && productQuery.trim() !== '' && !selectedProduct
 
+  const batchHead = batchHeadText(
+    isNewProduct ? form.product_name : selectedProduct?.product_name,
+    form.received_at
+  )
+
+  const knownNumbers = useMemo(
+    () => [...(batchNumbers || []), ...freshNumbers],
+    [batchNumbers, freshNumbers]
+  )
+
+  // Nomor batch dibuat otomatis: awalan + bulan + nomor urut berikutnya
+  const batchNumber = useMemo(
+    () => nextBatchNumber(batchHead, knownNumbers),
+    [batchHead, knownNumbers]
+  )
+
+  const batchHelp = batchNumber
+    ? isNewProduct
+      ? 'Ikut berubah saat produk atau tanggal diganti.'
+      : 'Dibuat otomatis dari produk, tanggal, dan nomor urut.'
+    : batchHead
+      ? 'Nomor urut untuk awalan dan bulan ini sudah penuh (maksimal 999).'
+      : isNewProduct &&
+          form.product_name.trim() &&
+          !batchPrefix(form.product_name)
+        ? 'Produk harus diawali huruf atau angka.'
+        : !form.received_at
+          ? 'Muncul setelah tanggal diisi.'
+          : isNewProduct
+            ? 'Muncul setelah produk diisi.'
+            : 'Muncul setelah produk dipilih.'
+
   const submit = async (event) => {
     event.preventDefault()
 
@@ -125,7 +240,7 @@ function ReceiptForm({
     }
 
     if (!productName || !category) {
-      setMessage('Nama produk dan kategori wajib diisi.')
+      setMessage('Produk dan kategori wajib diisi.')
       return
     }
 
@@ -147,7 +262,7 @@ function ReceiptForm({
       !Number.isInteger(stock) ||
       stock < 1
     ) {
-      setMessage('Jumlah barang masuk harus berupa bilangan bulat minimal 1.')
+      setMessage('Jumlah harus berupa bilangan bulat minimal 1.')
       return
     }
 
@@ -160,23 +275,25 @@ function ReceiptForm({
       return
     }
 
-    if (!form.batch_number.trim()) {
-      setMessage('Nomor batch wajib diisi.')
+    if (!form.received_at || !form.expiry_date) {
+      setMessage('Tanggal dan kedaluwarsa wajib diisi.')
       return
     }
 
-    if (!form.received_at || !form.expiry_date) {
-      setMessage('Tanggal barang diterima dan kedaluwarsa wajib diisi.')
+    if (!batchHead) {
+      setMessage(
+        'Batch belum bisa dibuat. Produk harus diawali huruf atau angka.'
+      )
       return
     }
 
     if (form.received_at > today()) {
-      setMessage('Tanggal penerimaan tidak boleh lebih dari hari ini.')
+      setMessage('Tanggal tidak boleh lebih dari hari ini.')
       return
     }
 
     if (form.expiry_date <= form.received_at) {
-      setMessage('Tanggal kedaluwarsa harus setelah tanggal penerimaan.')
+      setMessage('Kedaluwarsa harus setelah tanggal barang masuk.')
       return
     }
 
@@ -188,20 +305,58 @@ function ReceiptForm({
     setSaving(true)
     setMessage(null)
 
-    try {
-      await onSubmit({
-        product_id: product?.product_id ?? null,
-        product_name: productName,
-        category,
-        batch_number: form.batch_number.trim(),
-        current_stock: stock,
-        unit_price: price,
-        expiry_date: form.expiry_date,
-        received_at: form.received_at,
-        supplier_id: supplierId,
-        supplier_name: form.supplier_name,
-      })
+    const buildReceipt = (number) => ({
+      product_id: product?.product_id ?? null,
+      product_name: productName,
+      category,
+      batch_number: number,
+      current_stock: stock,
+      unit_price: price,
+      expiry_date: form.expiry_date,
+      received_at: form.received_at,
+      supplier_id: supplierId,
+      supplier_name: form.supplier_name,
+    })
 
+    // Ambil data terbaru dari server lalu hitung nomor urut berikutnya.
+    // `blocked` berisi nomor yang baru saja ditolak server.
+    const pickBatchNumber = async (blocked = []) => {
+      let fresh = []
+
+      try {
+        fresh = (await getBarangMasuk()).map((row) => row.batch_number)
+      } catch {
+        // Gagal memuat: pakai data yang sudah ada di halaman.
+      }
+
+      return nextBatchNumber(batchHead, [...knownNumbers, ...fresh, ...blocked])
+    }
+
+    try {
+      let number = await pickBatchNumber()
+
+      if (!number) {
+        setMessage(
+          'Nomor urut batch untuk awalan dan bulan ini sudah penuh (maksimal 999).'
+        )
+        setSaving(false)
+        return
+      }
+
+      try {
+        await onSubmit(buildReceipt(number))
+      } catch (error) {
+        if (!isDuplicateBatchError(error)) throw error
+
+        // Ada batch lain yang baru masuk dengan nomor yang sama: coba sekali lagi.
+        const retryNumber = await pickBatchNumber([number])
+        if (!retryNumber) throw error
+
+        number = retryNumber
+        await onSubmit(buildReceipt(number))
+      }
+
+      onSaved(number)
       onClose()
     } catch (error) {
       setMessage(
@@ -237,8 +392,8 @@ function ReceiptForm({
             </h3>
             <p className="text-xs text-[#788984]">
               {isNewProduct
-                ? 'Untuk produk yang belum pernah tercatat. Isi nama dan kategori produknya.'
-                : 'Untuk produk yang sudah ada di daftar. Ketik atau pilih nama produknya.'}
+                ? 'Untuk produk yang belum pernah tercatat. Isi produk dan kategorinya.'
+                : 'Untuk produk yang sudah ada di daftar. Ketik atau pilih produknya.'}
             </p>
           </div>
 
@@ -259,7 +414,7 @@ function ReceiptForm({
         >
           {!isNewProduct && (
             <label className="text-xs font-semibold text-[#52685f] sm:col-span-2">
-              Nama produk *
+              Produk *
               <input
                 className={controlClass}
                 type="text"
@@ -271,7 +426,7 @@ function ReceiptForm({
                 disabled={!products.length}
                 placeholder={
                   products.length
-                    ? 'Ketik atau pilih nama produk'
+                    ? 'Ketik atau pilih produk'
                     : 'Belum ada produk terdaftar'
                 }
               />
@@ -303,7 +458,7 @@ function ReceiptForm({
           {isNewProduct && (
             <>
               <label className="text-xs font-semibold text-[#52685f]">
-                Nama produk *
+                Produk *
                 <input
                   className={controlClass}
                   value={form.product_name}
@@ -333,30 +488,52 @@ function ReceiptForm({
             </>
           )}
 
-          {selectedProduct && !isNewProduct && (
-            <div className="rounded-lg bg-[#f5f8f6] px-3 py-2.5 text-xs text-[#61736a] sm:col-span-2">
-              Produk dipilih:{' '}
-              <b className="text-[#19352e]">
-                {selectedProduct.product_name}
-              </b>{' '}
-              · {selectedProduct.category}
-            </div>
+          {!isNewProduct && (
+            <label className="text-xs font-semibold text-[#52685f]">
+              Kategori
+              <span className="relative mt-1 block">
+                <input
+                  className={`${lockedClass} ${
+                    selectedProduct?.category ? 'pr-24' : ''
+                  } text-[#52685f]`}
+                  type="text"
+                  value={selectedProduct?.category || ''}
+                  readOnly
+                  placeholder="Terisi otomatis setelah produk dipilih"
+                  aria-label="Kategori produk terpilih"
+                />
+                {selectedProduct?.category && <AutoBadge />}
+              </span>
+            </label>
           )}
 
-          <label className="text-xs font-semibold text-[#52685f]">
-            Nomor batch / lot *
-            <input
-              className={controlClass}
-              value={form.batch_number}
-              onChange={set('batch_number')}
-              required
-              maxLength={80}
-              placeholder="Contoh: MEO-202602-736"
-            />
-          </label>
+          <div className="text-xs font-semibold text-[#52685f]">
+            <label htmlFor="receipt-batch-number">Batch</label>
+
+            <span className="relative mt-1 block">
+              <input
+                id="receipt-batch-number"
+                className={`${lockedClass} ${
+                  batchNumber
+                    ? 'pr-24 font-bold tracking-wide text-[#19352e]'
+                    : 'text-[#52685f]'
+                }`}
+                type="text"
+                value={batchNumber}
+                readOnly
+                placeholder="Dibuat otomatis"
+                data-testid="batch-number"
+              />
+              {batchNumber && <AutoBadge />}
+            </span>
+
+            <span className="mt-1 block font-normal text-[#788984]">
+              {batchHelp}
+            </span>
+          </div>
 
           <label className="text-xs font-semibold text-[#52685f]">
-            Jumlah barang masuk *
+            Jumlah *
             <input
               className={controlClass}
               type="number"
@@ -370,7 +547,7 @@ function ReceiptForm({
           </label>
 
           <label className="text-xs font-semibold text-[#52685f]">
-            Harga satuan (Rp) *
+            Harga satuan *
             <input
               className={controlClass}
               type="number"
@@ -379,7 +556,7 @@ function ReceiptForm({
               value={form.unit_price}
               onChange={set('unit_price')}
               required
-              placeholder="Contoh: 25000"
+              placeholder="Dalam Rupiah, contoh: 25000"
             />
             {selectedProduct && form.unit_price !== '' && (
               <span className="mt-1 block font-normal text-[#788984]">
@@ -389,7 +566,7 @@ function ReceiptForm({
           </label>
 
           <label className="text-xs font-semibold text-[#52685f]">
-            Tanggal barang diterima *
+            Tanggal *
             <input
               className={controlClass}
               type="date"
@@ -401,7 +578,7 @@ function ReceiptForm({
           </label>
 
           <label className="text-xs font-semibold text-[#52685f]">
-            Tanggal kedaluwarsa *
+            Kedaluwarsa *
             <input
               className={controlClass}
               type="date"
@@ -412,7 +589,11 @@ function ReceiptForm({
             />
           </label>
 
-          <div className="text-xs font-semibold text-[#52685f]">
+          <div
+            className={`text-xs font-semibold text-[#52685f] ${
+              isNewProduct ? '' : 'sm:col-span-2'
+            }`}
+          >
             <label htmlFor="receipt-supplier">Supplier *</label>
             <select
               id="receipt-supplier"
@@ -496,6 +677,20 @@ export default function BarangMasuk({
   const [formMode, setFormMode] = useState(null)
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const [savedBatch, setSavedBatch] = useState('')
+
+  useEffect(() => {
+    if (!savedBatch) return undefined
+
+    const timer = setTimeout(() => setSavedBatch(''), 8000)
+
+    return () => clearTimeout(timer)
+  }, [savedBatch])
+
+  const batchNumbers = useMemo(
+    () => data.map((batch) => batch.batch_number).filter(Boolean),
+    [data]
+  )
 
   const products = useMemo(() => {
     const unique = new Map()
@@ -564,25 +759,28 @@ export default function BarangMasuk({
   const visibleRows = history.slice(0, limit)
 
   const headings = [
-    'Tanggal masuk',
+    'Tanggal',
     'Produk',
-    'No. batch',
-    'Jumlah masuk',
+    'Kategori',
+    'Batch',
+    'Jumlah',
     'Harga satuan',
     'Supplier',
     'Kedaluwarsa',
   ]
+
+  const numericHeadings = ['Jumlah', 'Harga satuan']
 
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-[22px] font-bold leading-tight tracking-[-0.04em] sm:text-[28px]">
-            Barang masuk
+            Barang Masuk
           </h2>
           <p className="mb-[22px] mt-[7px] text-sm text-[#788984]">
-            Riwayat penerimaan stok. Catat barang yang baru diterima lewat
-            tombol di samping.
+            Catat barang yang baru masuk lewat tombol di samping dan lihat
+            riwayatnya.
           </p>
         </div>
 
@@ -604,6 +802,16 @@ export default function BarangMasuk({
           </button>
         </div>
       </div>
+
+      {savedBatch && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-[#e7f3ec] px-3.5 py-2.5 text-sm text-[#1d6b52]"
+        >
+          Barang masuk tercatat dengan batch{' '}
+          <b data-testid="saved-batch">{savedBatch}</b>.
+        </p>
+      )}
 
       <section className="rounded-[15px] border border-[#e7ece8] bg-white p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -636,13 +844,17 @@ export default function BarangMasuk({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse">
+            <table className="w-full min-w-[920px] border-collapse">
               <thead>
                 <tr>
                   {headings.map((heading) => (
                     <th
                       key={heading}
-                      className="border-b border-[#e6ece7] px-2.5 py-2.5 text-left text-[10px] font-bold uppercase text-[#809089]"
+                      className={`border-b border-[#e6ece7] px-2.5 py-2.5 text-[10px] font-bold uppercase text-[#809089] ${
+                        numericHeadings.includes(heading)
+                          ? 'text-center'
+                          : 'text-left'
+                      }`}
                     >
                       {heading}
                     </th>
@@ -661,7 +873,10 @@ export default function BarangMasuk({
                       <b className="block font-semibold text-[#19352e]">
                         {batch.product_name}
                       </b>
-                      <span className="text-[11px] text-[#788984]">
+                    </td>
+
+                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
+                      <span className="inline-block whitespace-nowrap rounded-full bg-[#eef4f0] px-2.5 py-0.5 text-[11px] font-semibold text-[#3d5a4e]">
                         {batch.category || '—'}
                       </span>
                     </td>
@@ -670,11 +885,11 @@ export default function BarangMasuk({
                       {batch.batch_number || batch.batch_id}
                     </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
+                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-center text-xs">
                       {Number(batch.initial_stock || 0).toLocaleString('id-ID')}
                     </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
+                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-center text-xs">
                       {rp(batch.unit_price || 0)}
                     </td>
 
@@ -714,9 +929,11 @@ export default function BarangMasuk({
         <ReceiptForm
           products={products}
           suppliers={suppliers}
+          batchNumbers={batchNumbers}
           initialMode={formMode}
           onClose={() => setFormMode(null)}
           onSubmit={onSubmit}
+          onSaved={setSavedBatch}
           onGoToSuppliers={() => {
             setFormMode(null)
             onGoToSuppliers?.()
