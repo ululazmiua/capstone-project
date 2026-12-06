@@ -4,9 +4,7 @@ const pool = require('../db');
 
 const router = express.Router();
 
-// =====================================================
-// FUNGSI BANTUAN
-// =====================================================
+/* FUNGSI BANTUAN */
 
 function normalizeDate(value) {
   if (!value) return '';
@@ -20,25 +18,23 @@ function normalizeDate(value) {
   if (!match) {
     const otherFormat = text.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
 
-    if (otherFormat) {
-      const year = Number(otherFormat[3]);
-      const month = Number(otherFormat[2]);
-      const day = Number(otherFormat[1]);
+    if (!otherFormat) return '';
 
-      const date = new Date(Date.UTC(year, month - 1, day));
+    const day = Number(otherFormat[1]);
+    const month = Number(otherFormat[2]);
+    const year = Number(otherFormat[3]);
 
-      if (
-        date.getUTCFullYear() !== year ||
-        date.getUTCMonth() !== month - 1 ||
-        date.getUTCDate() !== day
-      ) {
-        return '';
-      }
+    const date = new Date(Date.UTC(year, month - 1, day));
 
-      return `${otherFormat[3]}-${otherFormat[2]}-${otherFormat[1]}`;
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return '';
     }
 
-    return '';
+    return `${otherFormat[3]}-${otherFormat[2]}-${otherFormat[1]}`;
   }
 
   const year = Number(match[1]);
@@ -71,9 +67,60 @@ function getToday() {
   return `${year}-${month}-${day}`;
 }
 
-// =====================================================
+// Cari produk berdasarkan ID atau nama dan kategori.
+// Jika belum ada, buat produk baru.
+async function resolveProduct(
+  client,
+  productId,
+  productName,
+  productCategory
+) {
+  if (productId !== null && productId !== undefined && productId !== '') {
+    const id = Number(productId);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new Error('ID produk tidak valid.');
+    }
+
+    const result = await client.query(
+      `SELECT product_id FROM products WHERE product_id = $1`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      throw new Error('Produk tidak ditemukan.');
+    }
+
+    return id;
+  }
+
+  let result = await client.query(
+    `
+      SELECT product_id
+      FROM products
+      WHERE LOWER(TRIM(product_name)) = LOWER(TRIM($1))
+        AND LOWER(TRIM(category)) = LOWER(TRIM($2))
+      LIMIT 1
+    `,
+    [productName, productCategory]
+  );
+
+  if (result.rows.length === 0) {
+    result = await client.query(
+      `
+        INSERT INTO products (product_name, category)
+        VALUES ($1, $2)
+        RETURNING product_id
+      `,
+      [productName, productCategory]
+    );
+  }
+
+  return result.rows[0].product_id;
+}
+
 // GET: Mengambil seluruh riwayat barang masuk
-// =====================================================
+
 
 router.get('/', async (req, res) => {
   try {
@@ -98,13 +145,10 @@ router.get('/', async (req, res) => {
         s.name AS supplier_name
 
       FROM barang_masuk bm
-
       JOIN batches b
         ON b.batch_id = bm.batch_id
-
       JOIN products p
         ON p.product_id = b.product_id
-
       LEFT JOIN suppliers s
         ON s.supplier_id = bm.supplier_id
 
@@ -117,7 +161,6 @@ router.get('/', async (req, res) => {
       success: true,
       data: result.rows
     });
-
   } catch (error) {
     console.error('GET BARANG MASUK ERROR:', error);
 
@@ -129,12 +172,11 @@ router.get('/', async (req, res) => {
   }
 });
 
-// =====================================================
 // POST: Menambahkan barang masuk
-// =====================================================
 
 router.post('/', async (req, res) => {
   const {
+    product_id,
     product_name,
     category,
     batch_number,
@@ -220,7 +262,7 @@ router.post('/', async (req, res) => {
     await client.query('BEGIN');
     transactionStarted = true;
 
-    // Pastikan supplier tersedia
+    // Validasi supplier
     if (supplierId !== null) {
       const supplierResult = await client.query(
         `SELECT supplier_id FROM suppliers WHERE supplier_id = $1`,
@@ -228,46 +270,17 @@ router.post('/', async (req, res) => {
       );
 
       if (supplierResult.rows.length === 0) {
-        await client.query('ROLLBACK');
-        transactionStarted = false;
-
-        return res.status(400).json({
-          success: false,
-          message: 'Supplier tidak ditemukan.'
-        });
+        throw new Error('Supplier tidak ditemukan.');
       }
     }
 
-    // Cari produk berdasarkan nama dan kategori
-    let productResult = await client.query(
-      `
-        SELECT product_id
-        FROM products
-        WHERE LOWER(TRIM(product_name)) = LOWER(TRIM($1))
-          AND LOWER(TRIM(category)) = LOWER(TRIM($2))
-        LIMIT 1
-      `,
-      [productName, productCategory]
+    // Cari atau gunakan produk berdasarkan product_id
+    const finalProductId = await resolveProduct(
+      client,
+      product_id,
+      productName,
+      productCategory
     );
-
-    let finalProductId;
-
-    // Jika produk belum ada, buat produk baru
-    if (productResult.rows.length === 0) {
-      productResult = await client.query(
-        `
-          INSERT INTO products (
-            product_name,
-            category
-          )
-          VALUES ($1, $2)
-          RETURNING product_id
-        `,
-        [productName, productCategory]
-      );
-    }
-
-    finalProductId = productResult.rows[0].product_id;
 
     // Cek nomor batch agar tidak duplikat pada produk yang sama
     const existingBatch = await client.query(
@@ -281,13 +294,7 @@ router.post('/', async (req, res) => {
     );
 
     if (existingBatch.rows.length > 0) {
-      await client.query('ROLLBACK');
-      transactionStarted = false;
-
-      return res.status(400).json({
-        success: false,
-        message: 'Nomor batch sudah digunakan untuk produk ini.'
-      });
+      throw new Error('Nomor batch sudah digunakan untuk produk ini.');
     }
 
     // Simpan batch baru
@@ -359,9 +366,18 @@ router.post('/', async (req, res) => {
 
     console.error('POST BARANG MASUK ERROR:', error);
 
-    return res.status(500).json({
+    const clientError = [
+      'ID produk tidak valid.',
+      'Produk tidak ditemukan.',
+      'Supplier tidak ditemukan.',
+      'Nomor batch sudah digunakan untuk produk ini.'
+    ].includes(error.message);
+
+    return res.status(clientError ? 400 : 500).json({
       success: false,
-      message: 'Gagal menambahkan barang masuk.',
+      message: clientError
+        ? error.message
+        : 'Gagal menambahkan barang masuk.',
       error: error.message
     });
 
@@ -370,9 +386,9 @@ router.post('/', async (req, res) => {
   }
 });
 
-// =====================================================
+
 // PATCH: Mengubah data barang masuk
-// =====================================================
+
 
 router.patch('/:id', async (req, res) => {
   const barangMasukId = Number(req.params.id);
@@ -385,6 +401,7 @@ router.patch('/:id', async (req, res) => {
   }
 
   const {
+    product_id,
     product_name,
     category,
     batch_number,
@@ -412,9 +429,11 @@ router.patch('/:id', async (req, res) => {
 
   const price = Number(unit_price);
 
-  const entryDate = normalizeDate(
-    entry_date || received_at || getToday()
-  );
+  // Tanggal masuk hanya diproses jika dikirim frontend.
+  const rawEntryDate = entry_date || received_at;
+  const requestedEntryDate = rawEntryDate
+    ? normalizeDate(rawEntryDate)
+    : null;
 
   const expiryDate = normalizeDate(expiry_date);
 
@@ -446,10 +465,17 @@ router.patch('/:id', async (req, res) => {
     });
   }
 
-  if (!validDate(entryDate) || !validDate(expiryDate)) {
+  if (!validDate(expiryDate)) {
     return res.status(400).json({
       success: false,
-      message: 'Tanggal masuk atau tanggal kedaluwarsa tidak valid.'
+      message: 'Tanggal kedaluwarsa tidak valid.'
+    });
+  }
+
+  if (rawEntryDate && !validDate(requestedEntryDate)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Tanggal masuk tidak valid.'
     });
   }
 
@@ -470,7 +496,7 @@ router.patch('/:id', async (req, res) => {
     await client.query('BEGIN');
     transactionStarted = true;
 
-    // Ambil data barang masuk dan kunci baris selama transaksi
+    // Ambil data lama dan kunci baris selama transaksi
     const oldResult = await client.query(
       `
         SELECT
@@ -488,7 +514,6 @@ router.patch('/:id', async (req, res) => {
           b.expiry_date
 
         FROM barang_masuk bm
-
         JOIN batches b
           ON b.batch_id = bm.batch_id
 
@@ -500,16 +525,15 @@ router.patch('/:id', async (req, res) => {
     );
 
     if (oldResult.rows.length === 0) {
-      await client.query('ROLLBACK');
-      transactionStarted = false;
-
-      return res.status(404).json({
-        success: false,
-        message: 'Data barang masuk tidak ditemukan.'
-      });
+      throw new Error('Data barang masuk tidak ditemukan.');
     }
 
     const oldData = oldResult.rows[0];
+
+    // Pertahankan tanggal lama jika frontend tidak mengirim tanggal baru
+    const finalEntryDate =
+      requestedEntryDate ||
+      normalizeDate(oldData.received_at);
 
     // Hitung jumlah barang yang sudah terjual
     const soldQuantity =
@@ -517,16 +541,12 @@ router.patch('/:id', async (req, res) => {
       Number(oldData.current_stock);
 
     if (newInitialStock < soldQuantity) {
-      await client.query('ROLLBACK');
-      transactionStarted = false;
-
-      return res.status(400).json({
-        success: false,
-        message: `Jumlah barang masuk tidak boleh kurang dari jumlah yang sudah terjual (${soldQuantity}).`
-      });
+      throw new Error(
+        `Jumlah barang masuk tidak boleh kurang dari jumlah yang sudah terjual (${soldQuantity}).`
+      );
     }
 
-    // Pastikan supplier tersedia
+    // Validasi supplier
     if (supplierId !== null) {
       const supplierResult = await client.query(
         `SELECT supplier_id FROM suppliers WHERE supplier_id = $1`,
@@ -534,45 +554,17 @@ router.patch('/:id', async (req, res) => {
       );
 
       if (supplierResult.rows.length === 0) {
-        await client.query('ROLLBACK');
-        transactionStarted = false;
-
-        return res.status(400).json({
-          success: false,
-          message: 'Supplier tidak ditemukan.'
-        });
+        throw new Error('Supplier tidak ditemukan.');
       }
     }
 
-    // Cari produk berdasarkan nama dan kategori
-    let productResult = await client.query(
-      `
-        SELECT product_id
-        FROM products
-        WHERE LOWER(TRIM(product_name)) = LOWER(TRIM($1))
-          AND LOWER(TRIM(category)) = LOWER(TRIM($2))
-        LIMIT 1
-      `,
-      [productName, productCategory]
+    // Cari atau gunakan produk berdasarkan product_id
+    const finalProductId = await resolveProduct(
+      client,
+      product_id,
+      productName,
+      productCategory
     );
-
-    let finalProductId;
-
-    if (productResult.rows.length === 0) {
-      productResult = await client.query(
-        `
-          INSERT INTO products (
-            product_name,
-            category
-          )
-          VALUES ($1, $2)
-          RETURNING product_id
-        `,
-        [productName, productCategory]
-      );
-    }
-
-    finalProductId = productResult.rows[0].product_id;
 
     // Cek duplikasi nomor batch pada produk yang sama
     const duplicateBatch = await client.query(
@@ -591,33 +583,29 @@ router.patch('/:id', async (req, res) => {
     );
 
     if (duplicateBatch.rows.length > 0) {
-      await client.query('ROLLBACK');
-      transactionStarted = false;
-
-      return res.status(400).json({
-        success: false,
-        message: 'Nomor batch sudah digunakan untuk produk ini.'
-      });
+      throw new Error('Nomor batch sudah digunakan untuk produk ini.');
     }
 
-    // Stok tersedia = stok masuk baru - jumlah yang sudah terjual
-    const updatedCurrentStock = newInitialStock - soldQuantity;
+    // Jika product_id tidak dikirim, perbarui nama dan kategori produk
+    if (product_id === null || product_id === undefined || product_id === '') {
+      await client.query(
+        `
+          UPDATE products
+          SET
+            product_name = $1,
+            category = $2
+          WHERE product_id = $3
+        `,
+        [
+          productName,
+          productCategory,
+          finalProductId
+        ]
+      );
+    }
 
-    // Update produk
-    await client.query(
-      `
-        UPDATE products
-        SET
-          product_name = $1,
-          category = $2
-        WHERE product_id = $3
-      `,
-      [
-        productName,
-        productCategory,
-        finalProductId
-      ]
-    );
+    // Hitung stok terbaru setelah memperhitungkan barang terjual
+    const updatedCurrentStock = newInitialStock - soldQuantity;
 
     // Update batch
     await client.query(
@@ -656,7 +644,7 @@ router.patch('/:id', async (req, res) => {
       [
         supplierId,
         newInitialStock,
-        entryDate,
+        finalEntryDate,
         barangMasukId
       ]
     );
@@ -684,13 +672,10 @@ router.patch('/:id', async (req, res) => {
           s.name AS supplier_name
 
         FROM barang_masuk bm
-
         JOIN batches b
           ON b.batch_id = bm.batch_id
-
         JOIN products p
           ON p.product_id = b.product_id
-
         LEFT JOIN suppliers s
           ON s.supplier_id = bm.supplier_id
 
@@ -715,9 +700,23 @@ router.patch('/:id', async (req, res) => {
 
     console.error('PATCH BARANG MASUK ERROR:', error);
 
-    return res.status(500).json({
+    const clientErrors = [
+      'Data barang masuk tidak ditemukan.',
+      'Supplier tidak ditemukan.',
+      'Produk tidak ditemukan.',
+      'ID produk tidak valid.',
+      'Nomor batch sudah digunakan untuk produk ini.'
+    ];
+
+    const isClientError =
+      clientErrors.includes(error.message) ||
+      error.message.startsWith('Jumlah barang masuk tidak boleh kurang');
+
+    return res.status(isClientError ? 400 : 500).json({
       success: false,
-      message: 'Gagal memperbarui barang masuk.',
+      message: isClientError
+        ? error.message
+        : 'Gagal memperbarui barang masuk.',
       error: error.message
     });
 

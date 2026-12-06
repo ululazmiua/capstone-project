@@ -4,10 +4,14 @@
     "title": "Royal PetCare - Ai Engineering",
     "version": "1.0.0",
     "description": "RESTful API klasifikasi prioritas penjualan produk Royal PetCare.\n\n**Alur:** backend mengirim data batch → API memanggil model Random Forest → API membalas apakah batch perlu diprioritaskan untuk dijual.\n\n**Catatan:**\n- Satu request bisa berisi banyak data di `items`.\n- Urutan `results` sama dengan urutan `items`.\n- Satu data tidak valid membuat seluruh request ditolak (422).",
-    "contact": {
+    "contact 1": {
       "name": "Ulul Azmi",
       "email": "ululazmiua02@gmail.com",
       "url": "https://ululazmiua02.github.io/"
+    },
+    "contact 2": {
+      "name": "Cut Nazira Nujmul Huda",
+      "email": "hudanujmul0@gmail.com"
     }
   },
   "servers": [

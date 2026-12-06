@@ -1,67 +1,113 @@
-import { useEffect, useMemo, useState } from 'react'
-export const USING_SAMPLE_DATA = true
 
-function sampleResult(batch) {
-  const days = Number(batch.days_until_expiry)
-  const priority = days <= 30
-  const closeness = priority
-    ? 0.72 + ((30 - Math.max(days, 0)) / 30) * 0.25
-    : 0.7 + (Math.min(days, 180) / 180) * 0.25
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-  return {
-    product_id: batch.product_id,
-    batch_id: batch.batch_id,
-    priority_sale_flag: priority,
-    priority_label: priority ? 'prioritas' : 'bukan prioritas',
-    probability: Math.round(closeness * 100) / 100,
+const API_URL = 'http://127.0.0.1:5000/api/prediksi/prioritas';
+
+// Prediksi menggunakan API AI, bukan data simulasi.
+export const USING_SAMPLE_DATA = false;
+
+// Mengambil hasil prediksi dari backend
+export async function getPrediksiPrioritas() {
+  const response = await fetch(API_URL, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json'
+    }
+  });
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('Respons backend bukan format JSON yang valid.');
   }
+
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result.message || 'Gagal mengambil hasil prediksi AI.'
+    );
+  }
+
+  return Array.isArray(result.data) ? result.data : [];
 }
 
-export async function getPrediksiPrioritas(batches) {
-  const candidates = batches.filter(
-    (batch) =>
-      Number(batch.current_stock) > 0 &&
-      Number(batch.days_until_expiry) >= 0
-  )
-
-  return candidates.map(sampleResult)
-}
-
-// Mengembalikan hasil prediksi per batch_id.
-// state: 'loading' | 'ok' | 'error'
 export function usePrediksiPrioritas(data) {
-  const [results, setResults] = useState([])
-  const [state, setState] = useState('loading')
-  const [reloadKey, setReloadKey] = useState(0)
+  const [results, setResults] = useState([]);
+  const [state, setState] = useState('loading');
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Mengambil prediksi dari backend
+  const loadPrediksi = useCallback(async () => {
+    try {
+      setState('loading');
+      setError('');
+
+      const rows = await getPrediksiPrioritas();
+
+      setResults(rows);
+      setState('ok');
+    } catch (err) {
+      console.error('Gagal mengambil prediksi AI:', err);
+
+      setResults([]);
+      setError(err.message || 'Terjadi kesalahan saat mengambil prediksi.');
+      setState('error');
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true
-    setState('loading')
+    let active = true;
 
-    getPrediksiPrioritas(data)
-      .then((rows) => {
-        if (!active) return
-        setResults(Array.isArray(rows) ? rows : [])
-        setState('ok')
-      })
-      .catch(() => {
-        if (active) setState('error')
-      })
+    async function load() {
+      try {
+        setState('loading');
+        setError('');
+
+        const rows = await getPrediksiPrioritas();
+
+        if (!active) return;
+
+        setResults(rows);
+        setState('ok');
+      } catch (err) {
+        console.error('Gagal mengambil prediksi AI:', err);
+
+        if (!active) return;
+
+        setResults([]);
+        setError(err.message || 'Terjadi kesalahan saat mengambil prediksi.');
+        setState('error');
+      }
+    }
+
+    load();
 
     return () => {
-      active = false
-    }
-  }, [data, reloadKey])
+      active = false;
+    };
+  }, [reloadKey]);
 
+  // Menghubungkan hasil prediksi dengan batch_id
   const byBatch = useMemo(() => {
-    const map = new Map()
-    results.forEach((item) => map.set(String(item.batch_id), item))
-    return map
-  }, [results])
+    const map = new Map();
+
+    results.forEach((item) => {
+      map.set(String(item.batch_id), item);
+    });
+
+    return map;
+  }, [results]);
+
+  const reload = useCallback(() => {
+    setReloadKey((key) => key + 1);
+  }, []);
 
   return {
     state,
+    error,
     byBatch,
-    reload: () => setReloadKey((key) => key + 1),
-  }
+    reload
+  };
 }
