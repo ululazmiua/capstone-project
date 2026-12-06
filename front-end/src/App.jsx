@@ -7,9 +7,7 @@ import {
   deleteSupplier,
   getBatches,
   getKaryawan,
-  getPulledIds,
   getSuppliers,
-  savePulledIds,
   updateSupplier,
 } from './api.js'
 import Batch from './pages/Batch.jsx'
@@ -64,7 +62,6 @@ export default function App() {
   const [state, setState] = useState('loading')
   const [supplierState, setSupplierState] = useState('loading')
   const [supplierError, setSupplierError] = useState('')
-  const [pulled, setPulled] = useState(() => new Set(getPulledIds()))
   const [toast, setToast] = useState('')
   const [pendingCount, setPendingCount] = useState(0)
 
@@ -207,21 +204,6 @@ export default function App() {
     [data, suppliers]
   )
 
-  const pull = (b) => {
-    const next = new Set(pulled).add(b.batch_id)
-    savePulledIds(next)
-    setPulled(next)
-    say(`${b.product_name} (${b.batch_id}) ditandai sudah ditarik`)
-  }
-
-  const unpull = (b) => {
-    const next = new Set(pulled)
-    next.delete(b.batch_id)
-    savePulledIds(next)
-    setPulled(next)
-    say(`${b.product_name} (${b.batch_id}) dikembalikan ke daftar stok`)
-  }
-
   const receiveGoods = async (receipt) => {
     const receiptWithSupplier = {
       ...receipt,
@@ -292,8 +274,6 @@ export default function App() {
       })
   }
 
-  const props = { data: batchesView, pulled, pull, unpull, suppliers }
-
   return (
     <>
       <Routes>
@@ -349,8 +329,8 @@ export default function App() {
             }
           >
             <Route index element={<Navigate to="dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="stok-batch" element={<Batch {...props} />} />
+            <Route path="dashboard" element={<Dashboard data={batchesView} state={state} />} />
+            <Route path="stok-batch" element={<Batch data={batchesView} />} />
             <Route path="barang-masuk" element={<AdminBarangMasuk data={batchesView} />} />
             <Route
               path="supplier"
@@ -360,8 +340,6 @@ export default function App() {
                   supplierState={supplierState}
                   supplierError={supplierError}
                   onReload={reloadSuppliers}
-                  onSave={saveSupplier}
-                  onDelete={removeSupplier}
                 />
               }
             />
@@ -386,9 +364,9 @@ export default function App() {
             }
           >
             <Route index element={<Navigate to="dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="penjualan" element={<Penjualan {...props} onRecordSale={recordSale} />} />
-            <Route path="stok-batch" element={<Batch {...props} />} />
+            <Route path="dashboard" element={<Dashboard data={batchesView} state={state} />} />
+            <Route path="penjualan" element={<Penjualan data={batchesView} onRecordSale={recordSale} />} />
+            <Route path="stok-batch" element={<Batch data={batchesView} />} />
             <Route
               path="barang-masuk"
               element={
@@ -410,7 +388,6 @@ export default function App() {
                   supplierState={supplierState}
                   supplierError={supplierError}
                   onReload={reloadSuppliers}
-                  batches={data}
                 />
               }
             />

@@ -15,7 +15,6 @@ export const STATUS = {
   WASPADA: { label: 'Waspada (31–90 hari)', cls: 'warn' },
   AMAN: { label: 'Aman', cls: 'ok' },
 }
-export const nilai = (b) => b.current_stock * b.unit_price
 export const validateUsername = (username) => {
   const valid =
     typeof username === 'string' &&

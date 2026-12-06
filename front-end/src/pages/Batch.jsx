@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { rp, dtxt, fmtDate } from '../util.js'
+import { dtxt, fmtDate } from '../util.js'
 import { usePrediksiPrioritas } from '../prediksiAi.js'
 
 const selectClass =
@@ -8,7 +8,7 @@ const selectClass =
 const cellClass = 'border-b border-[#edf0ed] px-2 py-3 align-middle text-xs'
 
 // Kolom angka ditampilkan rata tengah
-const numericHeadings = ['Stok awal', 'Terjual', 'Stok saat ini', 'Akurasi']
+const numericHeadings = ['Stok awal', 'Terjual', 'Stok saat ini']
 
 function AiPill({ priority }) {
   return (
@@ -137,7 +137,7 @@ export default function Batch({ data = [] }) {
             Tidak ada batch yang cocok. Ubah kata kunci atau filter.
           </p>
         ) : (
-          <table className="w-full min-w-[900px] border-collapse">
+          <table className="w-full min-w-[820px] border-collapse">
             <thead>
               <tr>
                 {[
@@ -150,7 +150,6 @@ export default function Batch({ data = [] }) {
                   'Kedaluwarsa',
                   'Sisa hari',
                   'Status',
-                  'Akurasi',
                 ].map((heading) => (
                   <th
                     key={heading}
@@ -186,9 +185,6 @@ export default function Batch({ data = [] }) {
                         <span className="text-[#9aa7a1]">{aiState === 'loading' ? '…' : '–'}</span>
                       )}
                     </td>
-                    <td className={`${cellClass} text-center font-semibold`}>
-                      {result ? `${Math.round(Number(result.probability) * 100)}%` : <span className="font-normal text-[#9aa7a1]">–</span>}
-                    </td>
                   </tr>
                 )
               })}
@@ -209,11 +205,6 @@ export default function Batch({ data = [] }) {
         )}
       </div>
 
-      <p className="mb-5 text-xs text-[#788984]">
-        Akurasi adalah tingkat keyakinan model terhadap status prioritas batch tersebut, bukan
-        kepastian bahwa produk akan terjual. Batch yang sudah kedaluwarsa atau stoknya habis
-        tidak diprediksi (ditandai –).
-      </p>
     </>
   )
 }

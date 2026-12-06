@@ -93,21 +93,13 @@ const PRIORITY_STATUSES = [
   },
 ]
 
-// Contoh baris untuk kartu di bagian atas (data ilustrasi, bukan data toko).
-const EXAMPLE_ROWS = [
-  { name: 'Pakan Kucing Salmon 1 kg', stock: 14, days: 'Lewat 20 hari', status: '–', note: 'Tidak diprediksi' },
-  { name: 'Pasir Kucing Lavender 5 L', stock: 31, days: '17 hari lagi', status: 'Prioritas', note: 'Akurasi 91%' },
-  { name: 'Snack Kucing Tuna', stock: 40, days: '75 hari lagi', status: 'Prioritas', note: 'Akurasi 78%' },
-  { name: 'Kalung Anti Kutu Kucing', stock: 50, days: '730 hari lagi', status: 'Bukan prioritas', note: 'Akurasi 96%' },
-]
-
 const GUIDE_STAFF = [
   { icon: 'user', title: 'Daftar akun', text: 'Klik Daftar, lalu isi nama lengkap, username, email, dan password.' },
   { icon: 'clock', title: 'Tunggu persetujuan', text: 'Akun aktif setelah disetujui oleh Admin toko.' },
   { icon: 'login', title: 'Masuk', text: 'Masuk memakai email atau username dan password kamu.' },
   { icon: 'dashboard', title: 'Dashboard', text: 'Pantau kondisi toko dalam satu halaman.' },
   { icon: 'penjualan', title: 'Penjualan', text: 'Catat barang yang terjual: pilih produk dan batch (batch yang disarankan sudah terpilih), isi jumlah, lalu simpan. Riwayat penjualan tampil di bawahnya.' },
-  { icon: 'stok', title: 'Stok & Batch', text: 'Lihat semua batch beserta stok, tanggal kedaluwarsa, sisa hari, status prioritas, dan akurasi. Cari atau saring sesuai kebutuhan.' },
+  { icon: 'stok', title: 'Stok & Batch', text: 'Lihat semua batch beserta stok, tanggal kedaluwarsa, sisa hari, dan status prioritas. Cari atau saring sesuai kebutuhan.' },
   { icon: 'barangMasuk', title: 'Barang Masuk', text: 'Pilih produk, lalu isi jumlah, harga satuan, tanggal, kedaluwarsa, dan supplier. Batch dibuat otomatis.' },
   { icon: 'supplier', title: 'Supplier', text: 'Simpan data supplier (email, telepon, dan alamat) agar mudah dipilih saat mencatat barang masuk.' },
 ]
@@ -115,7 +107,7 @@ const GUIDE_STAFF = [
 const GUIDE_ADMIN = [
   { icon: 'login', title: 'Masuk sebagai Admin', text: 'Gunakan akun admin yang sudah disediakan.' },
   { icon: 'dashboard', title: 'Dashboard', text: 'Pantau kondisi toko dalam satu halaman.' },
-  { icon: 'stok', title: 'Stok & Batch', text: 'Pantau semua batch beserta stok, tanggal kedaluwarsa, status prioritas, dan akurasi.' },
+  { icon: 'stok', title: 'Stok & Batch', text: 'Pantau semua batch beserta stok, tanggal kedaluwarsa, dan status prioritas.' },
   { icon: 'barangMasuk', title: 'Barang Masuk', text: 'Periksa riwayat barang masuk per periode (isi Dari tanggal dan Sampai tanggal).' },
   { icon: 'supplier', title: 'Supplier', text: 'Lihat data supplier yang dicatat karyawan.' },
   { icon: 'karyawan', title: 'Kelola Karyawan', text: 'Setujui atau tolak pendaftaran karyawan baru, dan atur akses akunnya.' },
@@ -165,6 +157,136 @@ function GuideColumn({ title, subtitle, steps }) {
           </li>
         ))}
       </ol>
+    </div>
+  )
+}
+
+// Cuplikan Dashboard untuk bagian atas (angka contoh, bukan data toko).
+const PREVIEW_STATS = [
+  { title: 'Sudah kedaluwarsa', value: '12', unit: 'unit', note: '3 batch · Rp 1,1 jt', tone: 'bg-[#fbeae7] text-[#a43e32]' },
+  { title: 'Kedaluwarsa 0-30 hari', value: '48', unit: 'unit', note: '5 batch', tone: 'bg-[#ffedd5] text-[#b4440c]' },
+  { title: 'Kedaluwarsa 31-60 hari', value: '64', unit: 'unit', note: '7 batch', tone: 'bg-[#fff2dc] text-[#8f5a14]' },
+  { title: 'Nilai stok berisiko', value: 'Rp 4,2 jt', unit: '', note: '≈ 96 unit tak habis', tone: 'bg-[#e4f1f7] text-[#104b6b]' },
+]
+
+const PREVIEW_SALES = {
+  months: ['Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'],
+  values: [300, 460, 400, 580, 520, 740],
+}
+
+// Grafik garis kecil: garis dan area digambar SVG, nama bulan berupa teks biasa agar ukurannya tetap.
+function SalesPreview({ months, values }) {
+  const W = 300
+  const H = 96
+  const padX = 14
+  const padTop = 10
+  const padBottom = 6
+  const max = Math.max(...values)
+  const last = values.length - 1
+  const x = (i) => padX + ((W - padX * 2) * i) / last
+  const y = (v) => padTop + (1 - v / max) * (H - padTop - padBottom)
+  const line = values
+    .map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`)
+    .join(' ')
+  const area = `${line} L${x(last).toFixed(1)} ${H - padBottom} L${x(0).toFixed(1)} ${H - padBottom} Z`
+
+  return (
+    <div>
+      <div className="relative h-24">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full"
+          aria-hidden="true"
+        >
+          {[0, 0.5, 1].map((t) => {
+            const gy = padTop + t * (H - padTop - padBottom)
+            return (
+              <line
+                key={t}
+                x1="0"
+                x2={W}
+                y1={gy}
+                y2={gy}
+                stroke="#edf0ed"
+                vectorEffect="non-scaling-stroke"
+              />
+            )
+          })}
+          <path d={area} fill="#e4f1f7" opacity="0.8" />
+          <path
+            d={line}
+            fill="none"
+            stroke="#104b6b"
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <span
+          className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#104b6b] shadow"
+          style={{ left: `${(x(last) / W) * 100}%`, top: `${(y(values[last]) / H) * 100}%` }}
+        />
+      </div>
+      <div className="relative mt-1 h-3.5 text-[10px] text-[#788984]">
+        {months.map((month, i) => (
+          <span
+            key={month}
+            className="absolute -translate-x-1/2"
+            style={{ left: `${(x(i) / W) * 100}%` }}
+          >
+            {month}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function DashboardPreview() {
+  return (
+    <div
+      className="rounded-[22px] border border-[#e7ece8] bg-white p-5 shadow-[0_8px_30px_rgba(16,75,107,0.08)]"
+      role="img"
+      aria-label="Contoh tampilan Dashboard: kartu stok kedaluwarsa dan grafik penjualan"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-bold">
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#e4f1f7] text-[#104b6b]">
+            <Icon name="dashboard" className="h-3.5 w-3.5" />
+          </span>
+          Dashboard
+        </p>
+        <span className="rounded-full bg-[#f3f6f3] px-2.5 py-1 text-[10px] font-bold text-[#788984]">
+          CONTOH TAMPILAN
+        </span>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-2.5">
+        {PREVIEW_STATS.map(({ title, value, unit, note, tone }) => (
+          <div key={title} className={`flex flex-col rounded-[14px] px-3.5 py-3 ${tone}`}>
+            <p className="text-[10px] font-bold">{title}</p>
+            <div className="mt-auto pt-1.5">
+              <p className="text-[21px] font-extrabold leading-none tracking-[-0.03em]">
+                {value}
+                {unit && <span className="ml-1 text-[10px] font-semibold">{unit}</span>}
+              </p>
+              <p className="mt-1.5 text-[10px] leading-snug opacity-80">{note}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3 rounded-[14px] border border-[#edf0ed] px-3.5 pb-3 pt-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-xs font-bold">Ringkasan penjualan</p>
+          <p className="text-[10px] text-[#788984]">6 bulan terakhir</p>
+        </div>
+        <div className="mt-2">
+          <SalesPreview months={PREVIEW_SALES.months} values={PREVIEW_SALES.values} />
+        </div>
+      </div>
     </div>
   )
 }
@@ -242,39 +364,8 @@ export default function Landing({ onLogin, onRegister }) {
             </div>
           </div>
 
-          {/* CONTOH TAMPILAN STATUS */}
-          <div
-            className="rounded-[22px] border border-[#e7ece8] bg-white p-5 shadow-[0_8px_30px_rgba(16,75,107,0.08)]"
-            aria-label="Contoh tampilan pantauan stok"
-          >
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-bold">Pantauan stok</p>
-              <span className="rounded-full bg-[#f3f6f3] px-2.5 py-1 text-[10px] font-bold text-[#788984]">
-                CONTOH TAMPILAN
-              </span>
-            </div>
-            <div className="mt-3 divide-y divide-[#eef2ef]">
-              {EXAMPLE_ROWS.map(({ name, stock, days, status, note }) => {
-                const style = PRIORITY_STATUSES.find((s) => s.label === status).cls
-                return (
-                  <div key={name} className="flex items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="text-[13px] font-bold">{name}</p>
-                      <p className="text-xs text-[#788984]">
-                        stok {stock} · {days}
-                      </p>
-                    </div>
-                    <div className="flex flex-none flex-col items-end gap-1">
-                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${style}`}>
-                        {status}
-                      </span>
-                      <span className="text-[11px] text-[#788984]">{note}</span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          {/* CONTOH TAMPILAN DASHBOARD */}
+          <DashboardPreview />
         </section>
 
         {/* MASALAH */}
@@ -342,8 +433,8 @@ export default function Landing({ onLogin, onRegister }) {
               ))}
             </div>
             <p className="mt-4 text-xs text-[#788984]">
-              Akurasi adalah tingkat keyakinan model terhadap status prioritas batch tersebut,
-              bukan kepastian bahwa produk akan terjual.
+              Status prioritas adalah hasil analisis model, bukan kepastian bahwa produk akan
+              terjual.
             </p>
           </div>
         </section>
