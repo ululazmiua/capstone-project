@@ -46,11 +46,11 @@ function SupplierForm({ initial, saving, error, onClose, onSubmit }) {
           id="supplier-form-title"
           className="mb-1 text-lg font-bold text-[#19352e]"
         >
-          {initial.id ? 'Ubah data supplier' : 'Tambah supplier'}
+          {initial.id ? 'Ubah supplier' : 'Tambah supplier'}
         </h3>
 
         <p className="mb-5 text-xs text-[#788984]">
-          Kelola informasi pemasok untuk pencatatan barang masuk.
+          Kelola informasi supplier untuk pencatatan barang masuk.
         </p>
 
         <form className="grid grid-cols-1 gap-4" onSubmit={submit}>
@@ -58,7 +58,7 @@ function SupplierForm({ initial, saving, error, onClose, onSubmit }) {
             htmlFor="supplier-name"
             className="text-xs font-semibold text-[#52685f]"
           >
-            Nama supplier / usaha *
+            Supplier *
             <input
               id="supplier-name"
               name="name"
@@ -92,7 +92,7 @@ function SupplierForm({ initial, saving, error, onClose, onSubmit }) {
             htmlFor="supplier-phone"
             className="text-xs font-semibold text-[#52685f]"
           >
-            Nomor telepon
+            Telepon
             <input
               id="supplier-phone"
               name="phone"
@@ -161,8 +161,9 @@ function SupplierForm({ initial, saving, error, onClose, onSubmit }) {
 
 export default function Suppliers({
   title = 'Supplier',
-  description = 'Kelola pemasok dan informasi supplier.',
+  description = 'Kelola informasi supplier.',
   suppliers = [],
+  readOnly = false,
   onSave,
   onDelete,
   supplierState,
@@ -227,16 +228,18 @@ export default function Suppliers({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="rounded-lg bg-[#104b6b] px-4 py-2.5 text-sm font-bold text-white"
-          onClick={() => {
-            setFormError('')
-            setFormInitial(blankSupplier())
-          }}
-        >
-          + Tambah supplier
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="rounded-lg bg-[#104b6b] px-4 py-2.5 text-sm font-bold text-white"
+            onClick={() => {
+              setFormError('')
+              setFormInitial(blankSupplier())
+            }}
+          >
+            + Tambah supplier
+          </button>
+        )}
       </div>
 
       {supplierState === 'loading' && (
@@ -275,18 +278,24 @@ export default function Suppliers({
               : supplierState === 'error' ||
                   supplierState === 'disconnected'
                 ? 'Data supplier belum tersedia.'
-                : 'Belum ada supplier. Klik Tambah supplier untuk memulai.'}
+                : readOnly
+                  ? 'Belum ada supplier.'
+                  : 'Belum ada supplier. Klik Tambah supplier untuk memulai.'}
           </p>
         ) : (
-          <table className="w-full min-w-[650px] border-collapse">
+          <table
+            className={`w-full border-collapse ${
+              readOnly ? 'min-w-[520px]' : 'min-w-[650px]'
+            }`}
+          >
             <thead>
               <tr>
                 {[
-                  'Nama supplier',
+                  'Supplier',
                   'Email',
                   'Telepon',
                   'Alamat',
-                  'Aksi',
+                  ...(readOnly ? [] : ['Aksi']),
                 ].map((heading) => (
                   <th
                     key={heading}
@@ -323,37 +332,39 @@ export default function Suppliers({
                       {supplier.address || '—'}
                     </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3">
-                      <div className="flex justify-start gap-2">
-                        <button
-                          type="button"
-                          className="rounded-md border border-[#dfe7e1] px-2.5 py-1.5 text-xs font-semibold"
-                          onClick={() => {
-                            setFormError('')
-                            setFormInitial({
-                              ...blankSupplier(),
-                              ...supplier,
-                              id: supplierId,
-                            })
-                          }}
-                        >
-                          Ubah
-                        </button>
+                    {!readOnly && (
+                      <td className="border-b border-[#edf0ed] px-2.5 py-3">
+                        <div className="flex justify-start gap-2">
+                          <button
+                            type="button"
+                            className="rounded-md border border-[#dfe7e1] px-2.5 py-1.5 text-xs font-semibold"
+                            onClick={() => {
+                              setFormError('')
+                              setFormInitial({
+                                ...blankSupplier(),
+                                ...supplier,
+                                id: supplierId,
+                              })
+                            }}
+                          >
+                            Ubah
+                          </button>
 
-                        <button
-                          type="button"
-                          disabled={deleting === supplierId}
-                          className="rounded-md border border-[#f0d8d3] px-2.5 py-1.5 text-xs font-semibold text-[#a43e32] disabled:opacity-50"
-                          onClick={() =>
-                            remove({ ...supplier, id: supplierId })
-                          }
-                        >
-                          {deleting === supplierId
-                            ? 'Menghapus…'
-                            : 'Hapus'}
-                        </button>
-                      </div>
-                    </td>
+                          <button
+                            type="button"
+                            disabled={deleting === supplierId}
+                            className="rounded-md border border-[#f0d8d3] px-2.5 py-1.5 text-xs font-semibold text-[#a43e32] disabled:opacity-50"
+                            onClick={() =>
+                              remove({ ...supplier, id: supplierId })
+                            }
+                          >
+                            {deleting === supplierId
+                              ? 'Menghapus…'
+                              : 'Hapus'}
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 )
               })}
@@ -362,7 +373,7 @@ export default function Suppliers({
         )}
       </section>
 
-      {formInitial && (
+      {!readOnly && formInitial && (
         <SupplierForm
           initial={formInitial}
           saving={saving}

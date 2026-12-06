@@ -1,19 +1,3 @@
-
-// =====================================================================
-// ROYAL PETCARE - API
-//
-// PostgreSQL melalui backend:
-// - Barang masuk
-// - Batch / stok
-// - Penjualan
-// - Supplier
-// - Karyawan
-// - Login dan pendaftaran
-//
-// localStorage:
-// - Batch yang ditarik dari rak
-// =====================================================================
-
 const PREFIX = 'royal-petcare-demo-v2:';
 
 const KEYS = {
@@ -149,7 +133,7 @@ function expiryInfo(expiryDate, stock) {
 
   const status =
     days < 0
-      ? 'EXPIRED'
+      ? 'KADALUARSA'
       : days <= 30
         ? 'KRITIS'
         : days <= 90
@@ -335,7 +319,7 @@ export async function getBarangMasuk() {
       product_id: Number(item.product_id),
       supplier_id:
         item.supplier_id === null ||
-        item.supplier_id === undefined
+          item.supplier_id === undefined
           ? null
           : Number(item.supplier_id),
       initial_stock: Number(item.initial_stock || 0),
@@ -515,8 +499,8 @@ export async function updateBatch(batchId, batch) {
 
   const supplierId =
     batch.supplier_id === '' ||
-    batch.supplier_id === null ||
-    batch.supplier_id === undefined
+      batch.supplier_id === null ||
+      batch.supplier_id === undefined
       ? null
       : Number(batch.supplier_id);
 
@@ -616,6 +600,59 @@ export async function createSale(sale) {
   }
 
   return result.data;
+}
+
+// Tanggal dari server bisa berupa "YYYY-MM-DD" atau waktu ISO (mis. 2026-12-01T17:00:00.000Z).
+// Diubah ke tanggal kalender lokal agar tidak mundur satu hari.
+function toLocalDateText(value) {
+  const text = String(value || '').trim()
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return text
+  }
+
+  const date = new Date(text)
+
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+// RIWAYAT PENJUALAN - POSTGRESQL
+export async function getSales() {
+  const result = await penjualanRequest('GET');
+
+  const rows = Array.isArray(result)
+    ? result
+    : result?.data;
+
+  if (!Array.isArray(rows)) {
+    throw new Error(
+      'Format data penjualan dari server tidak valid.'
+    );
+  }
+
+  return rows
+    .map((sale) => ({
+      ...sale,
+      sale_id: Number(sale.sale_id),
+      batch_id: String(sale.batch_id ?? ''),
+      quantity: Number(sale.quantity || 0),
+      unit_price: Number(sale.unit_price || 0),
+      total: Number(sale.total || 0),
+      sold_at: toLocalDateText(sale.sold_at),
+    }))
+    .sort(
+      (a, b) =>
+        b.sold_at.localeCompare(a.sold_at) ||
+        b.sale_id - a.sale_id
+    );
 }
 
 export async function getSalesSummary(from, to) {

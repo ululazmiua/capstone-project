@@ -186,13 +186,13 @@ export default function Login({ onLogin, onRegisterClick }) {
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={
                     showPassword
-                      ? 'Sembunyikan kata sandi'
-                      : 'Tampilkan kata sandi'
+                      ? 'Sembunyikan password'
+                      : 'Tampilkan password'
                   }
                   title={
                     showPassword
-                      ? 'Sembunyikan kata sandi'
-                      : 'Tampilkan kata sandi'
+                      ? 'Sembunyikan password'
+                      : 'Tampilkan password'
                   }
                   className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#52685f] transition hover:bg-[#f0f4f2] hover:text-[#104b6b]"
                 >
