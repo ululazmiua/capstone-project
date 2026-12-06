@@ -1,37 +1,4 @@
-const PREFIX = 'royal-petcare-demo-v2:';
-
-const KEYS = {
-  batches: `${PREFIX}batches`,
-  suppliers: `${PREFIX}suppliers`,
-  sales: `${PREFIX}sales`,
-  pulled: `${PREFIX}pulled`,
-};
-
-
 // UTILITAS
-function read(key, fallback) {
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function write(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    console.warn('Data gagal disimpan di browser:', error);
-  }
-
-  return value;
-}
-
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
 function fail(message) {
   throw new Error(message);
 }
@@ -60,29 +27,6 @@ function todayText() {
     String(d.getMonth() + 1).padStart(2, '0'),
     String(d.getDate()).padStart(2, '0'),
   ].join('-');
-}
-
-
-// RESET DATA DEMO
-export function resetDemoData() {
-  Object.values(KEYS).forEach((key) => {
-    window.localStorage.removeItem(key);
-  });
-}
-
-if (typeof window !== 'undefined') {
-  window.resetDemoData = resetDemoData;
-}
-
-
-// BATCH YANG DITARIK DARI RAK
-export function getPulledIds() {
-  const saved = read(KEYS.pulled, []);
-  return Array.isArray(saved) ? saved : [];
-}
-
-export function savePulledIds(ids) {
-  write(KEYS.pulled, [...ids]);
 }
 
 

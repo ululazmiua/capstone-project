@@ -19,7 +19,7 @@ function SaleForm({ data, onSubmit }) {
   const [soldAt, setSoldAt] = useState(localDate)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState(null)
-  const { byBatch } = usePrediksiPrioritas(data)
+  const { byBatch } = usePrediksiPrioritas()
 
   const availableBatches = useMemo(
     () => data

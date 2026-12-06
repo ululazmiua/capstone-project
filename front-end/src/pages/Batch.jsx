@@ -28,7 +28,7 @@ export default function Batch({ data = [] }) {
   const [cat, setCat] = useState('all')
   const [ai, setAi] = useState('all')
   const [limit, setLimit] = useState(30)
-  const { state: aiState, byBatch } = usePrediksiPrioritas(data)
+  const { state: aiState, byBatch } = usePrediksiPrioritas()
 
   const cats = useMemo(
     () => [...new Set(data.map((b) => b.category).filter(Boolean))].sort(),

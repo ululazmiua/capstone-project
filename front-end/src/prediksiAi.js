@@ -3,9 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const API_URL = 'http://127.0.0.1:5000/api/prediksi/prioritas';
 
-// Prediksi menggunakan API AI, bukan data simulasi.
-export const USING_SAMPLE_DATA = false;
-
 // Mengambil hasil prediksi dari backend
 export async function getPrediksiPrioritas() {
   const response = await fetch(API_URL, {
@@ -32,30 +29,11 @@ export async function getPrediksiPrioritas() {
   return Array.isArray(result.data) ? result.data : [];
 }
 
-export function usePrediksiPrioritas(data) {
+export function usePrediksiPrioritas() {
   const [results, setResults] = useState([]);
   const [state, setState] = useState('loading');
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
-
-  // Mengambil prediksi dari backend
-  const loadPrediksi = useCallback(async () => {
-    try {
-      setState('loading');
-      setError('');
-
-      const rows = await getPrediksiPrioritas();
-
-      setResults(rows);
-      setState('ok');
-    } catch (err) {
-      console.error('Gagal mengambil prediksi AI:', err);
-
-      setResults([]);
-      setError(err.message || 'Terjadi kesalahan saat mengambil prediksi.');
-      setState('error');
-    }
-  }, []);
 
   useEffect(() => {
     let active = true;
