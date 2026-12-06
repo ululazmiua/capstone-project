@@ -36,6 +36,22 @@ function fail(message) {
   throw new Error(message);
 }
 
+function getResponseRows(result, errorMessage) {
+  const rows = Array.isArray(result)
+    ? result
+    : Array.isArray(result?.data)
+      ? result.data
+      : Array.isArray(result?.value)
+        ? result.value
+        : null;
+
+  if (!rows) {
+    throw new Error(errorMessage);
+  }
+
+  return rows;
+}
+
 function todayText() {
   const d = new Date();
 
@@ -297,15 +313,10 @@ async function penjualanRequest(
 export async function getBarangMasuk() {
   const result = await barangMasukRequest('GET');
 
-  const rows = Array.isArray(result)
-    ? result
-    : result?.data;
-
-  if (!Array.isArray(rows)) {
-    throw new Error(
-      'Format data barang masuk dari server tidak valid.'
-    );
-  }
+  const rows = getResponseRows(
+    result,
+    'Format data barang masuk dari server tidak valid.'
+  );
 
   return rows.map((item) => {
     const expiryDate = String(
@@ -319,7 +330,7 @@ export async function getBarangMasuk() {
       product_id: Number(item.product_id),
       supplier_id:
         item.supplier_id === null ||
-          item.supplier_id === undefined
+        item.supplier_id === undefined
           ? null
           : Number(item.supplier_id),
       initial_stock: Number(item.initial_stock || 0),
@@ -413,21 +424,17 @@ export async function createBarangMasuk(batch) {
 
 
 // BATCH / STOK - POSTGRESQL
+
 export async function getBatches() {
   const [batches, salesResult] = await Promise.all([
     getBarangMasuk(),
     penjualanRequest('GET'),
   ]);
 
-  const sales = Array.isArray(salesResult)
-    ? salesResult
-    : salesResult?.data;
-
-  if (!Array.isArray(sales)) {
-    throw new Error(
-      'Format data penjualan dari server tidak valid.'
-    );
-  }
+  const sales = getResponseRows(
+    salesResult,
+    'Format data penjualan dari server tidak valid.'
+  );
 
   const soldByBatch = {};
 
@@ -445,6 +452,7 @@ export async function getBatches() {
       soldByBatch[Number(batch.batch_id)] || 0,
   }));
 }
+
 
 export async function createBatch(batch) {
   return await createBarangMasuk(batch);
@@ -628,15 +636,10 @@ function toLocalDateText(value) {
 export async function getSales() {
   const result = await penjualanRequest('GET');
 
-  const rows = Array.isArray(result)
-    ? result
-    : result?.data;
-
-  if (!Array.isArray(rows)) {
-    throw new Error(
-      'Format data penjualan dari server tidak valid.'
-    );
-  }
+  const rows = getResponseRows(
+    result,
+    'Format data penjualan dari server tidak valid.'
+  );
 
   return rows
     .map((sale) => ({
@@ -733,15 +736,10 @@ async function supplierRequest(
 export async function getSuppliers() {
   const result = await supplierRequest('GET');
 
-  const rows = Array.isArray(result)
-    ? result
-    : result?.data;
-
-  if (!Array.isArray(rows)) {
-    throw new Error(
-      'Format data supplier dari server tidak valid.'
-    );
-  }
+  const rows = getResponseRows(
+    result,
+    'Format data supplier dari server tidak valid.'
+  );
 
   return rows;
 }
@@ -866,15 +864,10 @@ function formatKaryawan(item) {
 export async function getKaryawan() {
   const result = await karyawanRequest('GET');
 
-  const rows = Array.isArray(result)
-    ? result
-    : result?.data;
-
-  if (!Array.isArray(rows)) {
-    throw new Error(
-      'Format data karyawan dari server tidak valid.'
-    );
-  }
+  const rows = getResponseRows(
+    result,
+    'Format data karyawan dari server tidak valid.'
+  );
 
   return rows.map(formatKaryawan);
 }
