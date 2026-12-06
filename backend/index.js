@@ -51,11 +51,14 @@ app.use('/api/karyawan', require('./routes/karyawan'));
 // Route data supplier
 app.use('/api/suppliers', require('./routes/suppliers'));
 
-// Router barang masuk
+// Route barang masuk
 app.use('/api/barangmasuk', require('./routes/barangmasuk'));
 
-// router penjualan
+// Route penjualan
 app.use('/api/penjualan', require('./routes/penjualan'));
+
+// Route prediksi AI
+app.use('/api/prediksi', require('./routes/prediksi'));
 
 // Menjalankan server
 app.listen(PORT, () => {
