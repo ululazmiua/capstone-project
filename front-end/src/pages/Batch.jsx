@@ -28,7 +28,7 @@ export default function Batch({ data = [] }) {
   const [cat, setCat] = useState('all')
   const [ai, setAi] = useState('all')
   const [limit, setLimit] = useState(30)
-  const { state: aiState, byBatch } = usePrediksiPrioritas()
+  const { state: aiState, byBatch, reload: reloadAi } = usePrediksiPrioritas()
 
   const cats = useMemo(
     () => [...new Set(data.map((b) => b.category).filter(Boolean))].sort(),
@@ -130,6 +130,15 @@ export default function Batch({ data = [] }) {
           <option value="bukan">Bukan prioritas</option>
         </select>
       </div>
+
+      {aiState === 'error' && (
+        <div className="mb-3 rounded-lg bg-[#fbeae7] px-3 py-3 text-sm text-[#a43e32]" role="alert">
+          Status prioritas dari model AI belum bisa ditampilkan.{' '}
+          <button type="button" className="font-bold underline" onClick={reloadAi}>
+            Coba lagi
+          </button>
+        </div>
+      )}
 
       <div className="mb-3 overflow-x-auto rounded-[15px] border border-[#e7ece8] bg-white px-3.5 pb-3.5 pt-2 shadow-[0_4px_16px_rgba(29,56,44,0.025)]">
         {rows.length === 0 ? (

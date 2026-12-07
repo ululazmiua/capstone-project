@@ -1,26 +1,33 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
 
 const API_URL = 'http://127.0.0.1:5000/api/prediksi/prioritas';
 
 // Mengambil hasil prediksi dari backend
 export async function getPrediksiPrioritas() {
-  const response = await fetch(API_URL, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json'
-    }
-  });
-
-  let result;
+  let response;
 
   try {
-    result = await response.json();
+    response = await axios({
+      url: API_URL,
+      method: 'GET',
+      headers: {
+        Accept: 'application/json'
+      },
+      validateStatus: () => true
+    });
   } catch {
+    throw new Error('Backend tidak dapat dihubungi. Pastikan server berjalan.');
+  }
+
+  const result = response.data;
+
+  if (!result || typeof result !== 'object') {
     throw new Error('Respons backend bukan format JSON yang valid.');
   }
 
-  if (!response.ok || !result.success) {
+  if (response.status < 200 || response.status >= 300 || !result.success) {
     throw new Error(
       result.message || 'Gagal mengambil hasil prediksi AI.'
     );

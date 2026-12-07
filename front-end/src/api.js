@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 // UTILITAS
 function fail(message) {
   throw new Error(message);
@@ -165,33 +167,28 @@ async function barangMasukRequest(
   let response;
 
   try {
-    response = await fetch(
-      `${BARANG_MASUK_API}${endpoint}`,
-      {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        ...(data !== null
-          ? { body: JSON.stringify(data) }
-          : {}),
-      }
-    );
+    response = await axios({
+      url: `${BARANG_MASUK_API}${endpoint}`,
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      data: data ?? undefined,
+      validateStatus: () => true,
+    });
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
     );
   }
 
-  let result;
+  const result = response.data;
 
-  try {
-    result = await response.json();
-  } catch {
+  if (!result || typeof result !== 'object') {
     throw new Error('Respons dari server tidak valid.');
   }
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(
       result.message ||
       result.error ||
@@ -215,33 +212,28 @@ async function penjualanRequest(
   let response;
 
   try {
-    response = await fetch(
-      `${PENJUALAN_API}${endpoint}`,
-      {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        ...(data !== null
-          ? { body: JSON.stringify(data) }
-          : {}),
-      }
-    );
+    response = await axios({
+      url: `${PENJUALAN_API}${endpoint}`,
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      data: data ?? undefined,
+      validateStatus: () => true,
+    });
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
     );
   }
 
-  let result;
+  const result = response.data;
 
-  try {
-    result = await response.json();
-  } catch {
+  if (!result || typeof result !== 'object') {
     throw new Error('Respons dari server tidak valid.');
   }
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(
       result.message ||
       result.error ||
@@ -640,33 +632,28 @@ async function supplierRequest(
   let response;
 
   try {
-    response = await fetch(
-      `${SUPPLIER_API}${id ? `/${id}` : ''}`,
-      {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        ...(data !== null
-          ? { body: JSON.stringify(data) }
-          : {}),
-      }
-    );
+    response = await axios({
+      url: `${SUPPLIER_API}${id ? `/${id}` : ''}`,
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      data: data ?? undefined,
+      validateStatus: () => true,
+    });
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
     );
   }
 
-  let result;
+  const result = response.data;
 
-  try {
-    result = await response.json();
-  } catch {
+  if (!result || typeof result !== 'object') {
     throw new Error('Respons dari server tidak valid.');
   }
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(
       result.message ||
       result.error ||
@@ -751,33 +738,28 @@ async function karyawanRequest(
   let response;
 
   try {
-    response = await fetch(
-      `${KARYAWAN_API}${id ? `/${id}` : ''}`,
-      {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        ...(data !== null
-          ? { body: JSON.stringify(data) }
-          : {}),
-      }
-    );
+    response = await axios({
+      url: `${KARYAWAN_API}${id ? `/${id}` : ''}`,
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      data: data ?? undefined,
+      validateStatus: () => true,
+    });
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
     );
   }
 
-  let result;
+  const result = response.data;
 
-  try {
-    result = await response.json();
-  } catch {
+  if (!result || typeof result !== 'object') {
     throw new Error('Respons dari server tidak valid.');
   }
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(
       result.message ||
       result.error ||
@@ -942,31 +924,28 @@ async function authRequest(endpoint, data) {
   let response;
 
   try {
-    response = await fetch(
-      `${AUTH_API}/${endpoint}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(data),
-      }
-    );
+    response = await axios({
+      url: `${AUTH_API}/${endpoint}`,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      data: data ?? undefined,
+      validateStatus: () => true,
+    });
   } catch {
     throw new Error(
       'Backend tidak dapat dihubungi. Pastikan server berjalan.'
     );
   }
 
-  let result;
+  const result = response.data;
 
-  try {
-    result = await response.json();
-  } catch {
+  if (!result || typeof result !== 'object') {
     throw new Error('Respons dari server tidak valid.');
   }
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(
       result.message ||
       result.error ||
