@@ -1,7 +1,9 @@
+
 require('dotenv').config();
 
 const readline = require('readline');
 const bcrypt = require('bcryptjs');
+const Joi = require('joi');
 const pool = require('./db');
 
 const rl = readline.createInterface({
@@ -9,15 +11,35 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
+// Schema validation menggunakan Joi
+const passwordSchema = Joi.object({
+  password: Joi.string()
+    .min(8)
+    .required()
+    .messages({
+      'string.empty': 'Password wajib diisi.',
+      'string.min': 'Password minimal 8 karakter.',
+      'any.required': 'Password wajib diisi.',
+    }),
+});
+
 rl.question('Masukkan password baru: ', async (password) => {
   try {
-    if (password.length < 8) {
-      console.log('Password minimal 8 karakter.');
+    // Validasi password menggunakan Joi
+    const { error } = passwordSchema.validate(
+      { password },
+      { abortEarly: true }
+    );
+
+    if (error) {
+      console.log('Validasi gagal:', error.details[0].message);
       return;
     }
 
+    // Hash password menggunakan bcrypt
     const hash = await bcrypt.hash(password, 10);
 
+    // Update password admin di PostgreSQL
     const result = await pool.query(
       `UPDATE users
        SET password_hash = $1, updated_at = NOW()
