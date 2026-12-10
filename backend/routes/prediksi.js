@@ -5,6 +5,7 @@ const pool = require('../db');
 const router = express.Router();
 
 const AI_API_URL = 'http://127.0.0.1:5001/api/v1/predict';
+const MODEL_NAME = 'Random Forest';
 
 // Menyesuaikan kategori PostgreSQL dengan kategori model AI.
 function normalizeCategory(category) {
@@ -27,8 +28,10 @@ function normalizeCategory(category) {
 
 // GET: Prediksi prioritas penjualan seluruh batch
 router.get('/prioritas', async (req, res) => {
+  let client;
+
   try {
-    // 1. Mengambil data batch dan total penjualan dari PostgreSQL.
+    // 1. Mengambil data batch dan total penjualan.
     const batchResult = await pool.query(`
       SELECT
         p.product_id,
@@ -62,7 +65,7 @@ router.get('/prioritas', async (req, res) => {
 
     const batches = batchResult.rows;
 
-    // 2. Tidak ada batch yang memenuhi syarat.
+    // 2. Memeriksa ketersediaan batch.
     if (batches.length === 0) {
       return res.status(200).json({
         success: true,
@@ -72,7 +75,7 @@ router.get('/prioritas', async (req, res) => {
       });
     }
 
-    // 3. Menyiapkan data sesuai format API AI.
+    // 3. Menyiapkan data untuk AI.
     const items = [];
     const invalidCategories = [];
 
@@ -90,8 +93,8 @@ router.get('/prioritas', async (req, res) => {
       }
 
       items.push({
-        product_id: String(batch.product_id),
-        batch_id: String(batch.batch_id),
+        product_id: Number(batch.product_id),
+        batch_id: Number(batch.batch_id),
         category,
         unit_price: Number(batch.unit_price),
         initial_stock: Number(batch.initial_stock),
@@ -101,7 +104,7 @@ router.get('/prioritas', async (req, res) => {
       });
     }
 
-    // 4. Hentikan proses jika masih ada kategori tidak dikenal.
+    // 4. Validasi kategori.
     if (invalidCategories.length > 0) {
       return res.status(422).json({
         success: false,
@@ -110,9 +113,10 @@ router.get('/prioritas', async (req, res) => {
       });
     }
 
-    // 5. Validasi data sebelum dikirim ke AI.
+    // 5. Validasi data numerik.
     const invalidItems = items.filter((item) =>
       !Number.isFinite(item.unit_price) ||
+      item.unit_price < 0 ||
       !Number.isInteger(item.initial_stock) ||
       !Number.isInteger(item.quantity_sold) ||
       !Number.isInteger(item.current_stock) ||
@@ -127,7 +131,7 @@ router.get('/prioritas', async (req, res) => {
       });
     }
 
-    // 6. Mengirim data ke model AI Random Forest.
+    // 6. Mengirim data ke Flask Random Forest.
     const aiResponse = await fetch(AI_API_URL, {
       method: 'POST',
       headers: {
@@ -138,7 +142,6 @@ router.get('/prioritas', async (req, res) => {
       signal: AbortSignal.timeout(30000)
     });
 
-    // Membaca respons AI dengan aman.
     const responseText = await aiResponse.text();
 
     let aiResult;
@@ -154,7 +157,7 @@ router.get('/prioritas', async (req, res) => {
       });
     }
 
-    // 7. Memeriksa status respons AI.
+    // 7. Memeriksa respons Flask.
     if (!aiResponse.ok) {
       console.error('AI API ERROR:', aiResult);
 
@@ -176,19 +179,27 @@ router.get('/prioritas', async (req, res) => {
       });
     }
 
-    // 8. Mencocokkan hasil AI menggunakan batch_id.
+    // 8. Memeriksa dan mencocokkan hasil berdasarkan batch.
+    const batchMap = new Map(
+      items.map(item => [String(item.batch_id), item])
+    );
+
     const predictionMap = new Map();
 
     for (const prediction of aiResult.results) {
       const batchId = String(prediction.batch_id);
+      const originalBatch = batchMap.get(batchId);
+
+      const probability = Number(prediction.probability);
 
       if (
-        !prediction.batch_id ||
+        !originalBatch ||
         predictionMap.has(batchId) ||
+        String(prediction.product_id) !== String(originalBatch.product_id) ||
         typeof prediction.priority_sale_flag !== 'boolean' ||
-        !Number.isFinite(Number(prediction.probability)) ||
-        Number(prediction.probability) < 0 ||
-        Number(prediction.probability) > 1
+        !Number.isFinite(probability) ||
+        probability < 0 ||
+        probability > 1
       ) {
         return res.status(502).json({
           success: false,
@@ -199,8 +210,8 @@ router.get('/prioritas', async (req, res) => {
       predictionMap.set(batchId, prediction);
     }
 
-    // 9. Menggabungkan data PostgreSQL dan hasil AI.
-    const data = batches.map((batch) => {
+    // 9. Menggabungkan data batch dengan hasil AI.
+    const data = batches.map(batch => {
       const prediction = predictionMap.get(String(batch.batch_id));
 
       if (!prediction) {
@@ -215,18 +226,54 @@ router.get('/prioritas', async (req, res) => {
       };
     });
 
-    // Memastikan semua batch memiliki hasil prediksi.
-    if (data.some((item) => item === null)) {
+    if (data.some(item => item === null)) {
       return res.status(502).json({
         success: false,
         message: 'Terdapat batch yang tidak memiliki hasil prediksi AI.'
       });
     }
 
-    // 10. Mengirim hasil prediksi ke frontend.
+    // 10. Menyimpan riwayat klasifikasi ke PostgreSQL.
+    client = await pool.connect();
+
+    try {
+      await client.query('BEGIN');
+
+      for (const item of data) {
+        const confidenceScore = Number(
+          (item.probability * 100).toFixed(2)
+        );
+
+        await client.query(
+          `INSERT INTO ai_classifications (
+            product_id,
+            batch_id,
+            predicted_category,
+            confidence_score,
+            model_name
+          )
+          VALUES ($1, $2, $3, $4, $5)`,
+          [
+            item.product_id,
+            item.batch_id,
+            item.priority_label,
+            confidenceScore,
+            MODEL_NAME
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+
+    } catch (dbError) {
+      await client.query('ROLLBACK');
+      throw dbError;
+    }
+
+    // 11. Mengirim hasil prediksi ke frontend.
     return res.status(200).json({
       success: true,
-      message: 'Prediksi prioritas penjualan berhasil.',
+      message: 'Prediksi berhasil dan riwayat klasifikasi berhasil disimpan.',
       total: data.length,
       data
     });
@@ -245,6 +292,11 @@ router.get('/prioritas', async (req, res) => {
         : 'Gagal melakukan prediksi prioritas penjualan.',
       error: error.message
     });
+
+  } finally {
+    if (client) {
+      client.release();
+    }
   }
 });
 
