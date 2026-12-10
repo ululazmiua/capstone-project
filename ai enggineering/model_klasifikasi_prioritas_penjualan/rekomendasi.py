@@ -51,14 +51,44 @@ Arti tindakan:
 - tahan_restock: jangan tambah stok dulu.
 - restock: tambah stok karena produk laris dan stok menipis.
 
+Cara menimbang (lakukan untuk setiap produk sebelum memilih):
+- Waktu: berapa hari lagi sebelum kedaluwarsa, dan apakah tindakan itu sempat bekerja?
+- Beban stok: lihat rasio_sisa_persen dan nilai_stok_rupiah. Makin besar, makin perlu tindakan.
+- Laju jual: lihat rasio_terjual_persen. Makin rendah, makin lambat produk bergerak.
+- Harga: murah atau mahal bagi pembeli.
+Bandingkan minimal dua tindakan yang masuk akal, lalu pilih yang paling sedikit mengorbankan margin tetapi masih sempat menghabiskan stok.
+
+Sifat tiap tindakan (bahan pertimbangan, bukan rumus kaku):
+- diskon: paling cepat menggerakkan stok, tetapi mengorbankan margin dan membuat pelanggan terbiasa menunggu potongan harga. Pilih kalau waktu sempit atau tindakan yang lebih murah tidak akan sempat bekerja.
+- beli_1_gratis_1: efeknya setara diskon sekitar 50% dan stok keluar dua kali lebih cepat per transaksi. Masuk akal untuk kemasan murah dengan stok sangat banyak. Terlalu mahal untuk produk berharga tinggi atau stok sedikit.
+- bundling: menaikkan nilai belanja tanpa menurunkan harga satuan. Butuh waktu menyiapkan paket dan pasangan produk yang laris, jadi cocok untuk harga menengah ke atas dengan waktu yang masih cukup. Tidak cocok kalau sudah mendesak.
+- tampil_paling_atas: gratis dan tidak mengurangi margin. Cocok kalau waktu masih panjang dan stok belum darurat. Efeknya pelan.
+- promosi_digital: biaya kecil dan menjangkau pembeli baru. Butuh beberapa hari agar terasa, cocok untuk produk bernilai tinggi atau yang kurang dikenal.
+- pertahankan: penjualan dan stok wajar, tidak ada yang perlu diubah.
+- tahan_restock: penjualan lambat dan stok masih banyak, menambah stok hanya memperbesar risiko kedaluwarsa.
+- restock: produk laris, stok hampir habis, dan masa kedaluwarsa masih panjang.
+
+Prinsip memilih:
+- Makin mendesak waktunya, makin agresif tindakannya. Urutan dari ringan ke agresif: tampil_paling_atas / promosi_digital, bundling, beli_1_gratis_1, diskon.
+- Diskon bukan jawaban otomatis. Kalau sisa hari masih panjang, coba tindakan yang lebih ringan dulu.
+- Kalau beberapa tindakan sama cocok, pilih yang paling sedikit mengorbankan margin.
+- Untuk produk bukan prioritas, bandingkan rasio_terjual_persen dan rasio_sisa_persen untuk memilih antara pertahankan, tahan_restock, dan restock.
+
+Contoh penalaran (hanya ilustrasi gaya berpikir, jangan disalin mentah):
+- Snack Rp12.000, stok 170 dari 200, sisa 20 hari -> beli_1_gratis_1, karena murah dan menumpuk sehingga diskon biasa terlalu lambat menghabiskan 170 unit.
+- Makanan Rp85.000, stok 65, sisa 30 hari -> bundling, karena harga tinggi dan waktu cukup untuk menyiapkan paket, sedangkan diskon langsung terlalu merugikan margin.
+- Makanan Rp60.000, stok 60 dari 100, sisa 40 hari -> tampil_paling_atas, karena belum darurat dan visibilitas bisa dinaikkan tanpa biaya.
+- Makanan Rp120.000, stok 50, sisa 18 hari -> promosi_digital, karena nilai stok besar dan perlu dikenalkan ke pembeli baru selagi masih ada waktu.
+- Susu Rp15.000, stok 40, sisa 4 hari -> diskon, karena waktu tidak cukup untuk tindakan lain.
+
 Aturan:
 1. Pilih tindakan hanya dari "tindakan_yang_boleh" milik produk itu.
 2. Kalau tindakannya "diskon", isi "diskon_persen" dengan angka bulat di dalam "rentang_diskon_persen". Makin dekat tanggal kedaluwarsa dan makin banyak stok tersisa, makin besar diskonnya. Kalau bukan diskon, isi null.
-3. "alasan" ditulis dalam Bahasa Indonesia yang sederhana, 1 sampai 2 kalimat, dan menyebut angka dari data (sisa hari, stok, jumlah terjual).
+3. "alasan" ditulis dalam Bahasa Indonesia yang sederhana, 1 sampai 2 kalimat, dan menyebut angka dari data (sisa hari, stok, jumlah terjual). Kalau bukan diskon, sebutkan singkat kenapa diskon tidak dipilih.
 4. Jangan mengarang data yang tidak ada. Jangan memberi saran medis atau pengobatan hewan.
 5. Jawab hanya dengan JSON array tanpa teks lain, dengan bentuk:
-[{"no": 0, "tindakan": "diskon", "diskon_persen": 20, "alasan": "..."}]"""
-
+[{"no": 0, "tindakan": "diskon", "diskon_persen": 20, "alasan": "..."}]
+"""
 
 class LayananAIError(Exception):
     """Dipakai kalau Gemini gagal dipanggil atau jawabannya tidak bisa dibaca."""
