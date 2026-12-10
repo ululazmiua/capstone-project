@@ -155,7 +155,7 @@ export default function Batch({ data = [] }) {
             resetLimit()
           }}
         >
-          <option value="all">Semua kedaluwarsa</option>
+          <option value="all">Semua masa simpan</option>
           <option value="KADALUARSA">Kedaluwarsa</option>
           <option value="KRITIS">Kritis (≤ 30 hari)</option>
           <option value="WASPADA">Waspada (31–90 hari)</option>
