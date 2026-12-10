@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Royal PetCare - Ai Engineering",
-    "version": "1.0.0",
-    "description": "RESTful API klasifikasi prioritas penjualan produk Royal PetCare.\n\n**Alur:** backend mengirim data batch → API memanggil model Random Forest → API membalas apakah batch perlu diprioritaskan untuk dijual.\n\n**Catatan:**\n- Satu request bisa berisi banyak data di `items`.\n- Urutan `results` sama dengan urutan `items`.\n- Satu data tidak valid membuat seluruh request ditolak (422).",
+    "version": "1.1.0",
+    "description": "RESTful API klasifikasi prioritas penjualan produk Royal PetCare, ditambah rekomendasi tindakan dari AI.\n\n**Alur `/predict`:** backend mengirim data batch → API memanggil model Random Forest → API membalas apakah batch perlu diprioritaskan untuk dijual.\n\n**Alur `/recommend`:** backend mengirim data batch yang sama → API menjalankan klasifikasi → hasilnya diteruskan ke AI (Gemini) untuk memilih tindakan tiap produk (diskon, beli 1 gratis 1, dan lainnya) beserta alasannya.\n\n**Catatan:**\n- Satu request bisa berisi banyak data di `items`.\n- Urutan `results` sama dengan urutan `items`.\n- Satu data tidak valid membuat seluruh request ditolak (422).\n- `/recommend` lebih lambat dari `/predict` karena menunggu AI. Pasang timeout sekitar 60 detik.",
     "contact 1": {
       "name": "Ulul Azmi",
       "email": "ululazmiua02@gmail.com",
@@ -38,6 +38,10 @@
     {
       "name": "Prediksi",
       "description": "Klasifikasi prioritas penjualan batch produk"
+    },
+    {
+      "name": "Rekomendasi",
+      "description": "Rekomendasi tindakan dari AI untuk batch produk yang sudah diklasifikasi"
     }
   ],
   "paths": {
@@ -301,6 +305,403 @@
           }
         }
       }
+    },
+    "/api/v1/recommend": {
+      "post": {
+        "tags": [
+          "Rekomendasi"
+        ],
+        "summary": "Rekomendasi tindakan AI untuk batch produk",
+        "description": "Request-nya **sama persis** dengan `/predict`. API menjalankan klasifikasi lebih dulu, lalu AI (Gemini) memilih satu tindakan untuk tiap produk dan menulis alasannya dalam Bahasa Indonesia.\n\n**Aturan yang selalu berlaku (dicek oleh kode, bukan hanya AI):**\n- Produk yang sudah kedaluwarsa (`days_until_expiry` di bawah 0) selalu `tarik_dari_penjualan`.\n- Produk `bukan_prioritas` hanya bisa `pertahankan`, `tahan_restock`, atau `restock`.\n- Produk `prioritas` dengan kategori **Vitamin & Suplemen** atau **Perawatan** langsung diberi `diskon`, sejak jauh hari.\n- Produk `prioritas` kategori lain bisa `diskon`, `beli_1_gratis_1`, `bundling`, `tampil_paling_atas`, atau `promosi_digital`.\n- `diskon_persen` maksimal 50. Besarnya mengikuti sisa hari: 7 hari atau kurang 30-50%, 8-30 hari 10-25%, lebih dari 30 hari 5-15%. Terisi hanya jika `tindakan` adalah `diskon`.\n\n**Catatan:**\n- Tindakan dan `alasan` dibuat AI, jadi bisa berbeda tiap pemanggilan. Contoh nilai pada response hanya ilustrasi.\n- Produk yang sudah kedaluwarsa tidak dikirim ke AI.\n- Banyak produk dikirim ke AI per 25 produk, jadi request besar lebih lama.\n- Pasang timeout sekitar 60 detik dan tampilkan loading di frontend.",
+        "operationId": "recommendAction",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              },
+              "examples": {
+                "satuData": {
+                  "summary": "Satu data",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P001",
+                        "batch_id": "B001",
+                        "category": "Snack",
+                        "unit_price": 25000,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 30
+                      }
+                    ]
+                  }
+                },
+                "banyakData": {
+                  "summary": "Banyak data sekaligus",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P001",
+                        "batch_id": "B001",
+                        "category": "Snack",
+                        "unit_price": 25000,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 30
+                      },
+                      {
+                        "product_id": "P002",
+                        "batch_id": "B002",
+                        "category": "Susu",
+                        "unit_price": 40000,
+                        "initial_stock": 50,
+                        "quantity_sold": 45,
+                        "current_stock": 5,
+                        "days_until_expiry": 200
+                      },
+                      {
+                        "product_id": "P003",
+                        "batch_id": "B003",
+                        "category": "Vitamin & Suplemen",
+                        "unit_price": 85000,
+                        "initial_stock": 60,
+                        "quantity_sold": 10,
+                        "current_stock": 50,
+                        "days_until_expiry": -3
+                      }
+                    ]
+                  }
+                },
+                "vitaminKurangLaku": {
+                  "summary": "Vitamin yang kurang laku, masih jauh dari kedaluwarsa",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P004",
+                        "batch_id": "B004",
+                        "category": "Vitamin & Suplemen",
+                        "unit_price": 85000,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 45
+                      }
+                    ]
+                  }
+                },
+                "tidakValid": {
+                  "summary": "Data tidak valid (menghasilkan 422)",
+                  "value": {
+                    "items": [
+                      {
+                        "product_id": "P001",
+                        "batch_id": "B001",
+                        "category": "Mainan",
+                        "unit_price": -1,
+                        "initial_stock": 100,
+                        "quantity_sold": 20,
+                        "current_stock": 80,
+                        "days_until_expiry": 30
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rekomendasi berhasil dibuat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendResponse"
+                },
+                "examples": {
+                  "satuData": {
+                    "summary": "Hasil satu data",
+                    "value": {
+                      "status": "success",
+                      "results": [
+                        {
+                          "product_id": "P001",
+                          "batch_id": "B001",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.87,
+                          "tindakan": "beli_1_gratis_1",
+                          "tindakan_label": "Beli 1 gratis 1",
+                          "diskon_persen": null,
+                          "alasan": "Stok masih 80 dari 100 dan sisa 30 hari, kemasan kecil cocok untuk promo beli 1 gratis 1."
+                        }
+                      ]
+                    }
+                  },
+                  "banyakData": {
+                    "summary": "Hasil banyak data (termasuk produk kedaluwarsa)",
+                    "value": {
+                      "status": "success",
+                      "results": [
+                        {
+                          "product_id": "P001",
+                          "batch_id": "B001",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.87,
+                          "tindakan": "beli_1_gratis_1",
+                          "tindakan_label": "Beli 1 gratis 1",
+                          "diskon_persen": null,
+                          "alasan": "Stok masih 80 dari 100 dan sisa 30 hari, kemasan kecil cocok untuk promo beli 1 gratis 1."
+                        },
+                        {
+                          "product_id": "P002",
+                          "batch_id": "B002",
+                          "priority_sale_flag": false,
+                          "priority_label": "bukan_prioritas",
+                          "probability": 0.12,
+                          "tindakan": "restock",
+                          "tindakan_label": "Tambah stok (restock)",
+                          "diskon_persen": null,
+                          "alasan": "Stok tinggal 5 dari 50 dan masih 200 hari sebelum kedaluwarsa, jadi perlu tambah stok."
+                        },
+                        {
+                          "product_id": "P003",
+                          "batch_id": "B003",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.93,
+                          "tindakan": "tarik_dari_penjualan",
+                          "tindakan_label": "Tarik dari penjualan",
+                          "diskon_persen": null,
+                          "alasan": "Produk sudah kedaluwarsa 3 hari yang lalu, jadi harus ditarik dari penjualan."
+                        }
+                      ]
+                    }
+                  },
+                  "vitaminKurangLaku": {
+                    "summary": "Vitamin kurang laku, langsung diskon",
+                    "value": {
+                      "status": "success",
+                      "results": [
+                        {
+                          "product_id": "P004",
+                          "batch_id": "B004",
+                          "priority_sale_flag": true,
+                          "priority_label": "prioritas",
+                          "probability": 0.9,
+                          "tindakan": "diskon",
+                          "tindakan_label": "Beri diskon",
+                          "diskon_persen": 10,
+                          "alasan": "Baru 20 dari 100 terjual dan masih tersisa 80 dengan 45 hari sebelum kedaluwarsa, jadi diberi diskon 10% sejak sekarang agar cepat terjual."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body bukan objek JSON yang valid, atau `items` kosong / bukan array",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "bukanJson": {
+                    "summary": "Body bukan JSON",
+                    "value": {
+                      "status": "error",
+                      "message": "Body harus JSON yang valid"
+                    }
+                  },
+                  "itemsKosong": {
+                    "summary": "items kosong",
+                    "value": {
+                      "status": "error",
+                      "message": "Field 'items' wajib berisi minimal 1 data"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ada item yang tidak lolos validasi. `index` dimulai dari 0.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "example": {
+                  "errors": [
+                    {
+                      "index": 0,
+                      "message": "category 'Mainan' tidak dikenal. Pilihan: Makanan Basah, Makanan Kering, Perawatan, Snack, Susu, Vitamin & Suplemen"
+                    },
+                    {
+                      "index": 0,
+                      "message": "unit_price tidak boleh negatif"
+                    }
+                  ],
+                  "message": "Data tidak valid",
+                  "status": "error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Kuota Gemini habis atau terlalu banyak permintaan. Coba lagi beberapa saat lagi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIError"
+                },
+                "example": {
+                  "status": "error",
+                  "code": "KUOTA_HABIS",
+                  "message": "Kuota Gemini habis atau terlalu banyak permintaan. Coba lagi beberapa saat lagi."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Klasifikasi atau pembuatan rekomendasi gagal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PredictionError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AIError"
+                    }
+                  ]
+                },
+                "examples": {
+                  "klasifikasiGagal": {
+                    "summary": "Klasifikasi gagal",
+                    "value": {
+                      "status": "error",
+                      "message": "Prediksi gagal, cek kecocokan data dengan model",
+                      "detail": "pesan error dari Python"
+                    }
+                  },
+                  "rekomendasiGagal": {
+                    "summary": "Rekomendasi gagal diproses",
+                    "value": {
+                      "status": "error",
+                      "code": "REKOMENDASI_GAGAL",
+                      "message": "Rekomendasi gagal diproses. Coba lagi nanti."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Jawaban dari layanan AI tidak bisa dipakai, atau konfigurasi Gemini bermasalah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIError"
+                },
+                "examples": {
+                  "jawabanTidakValid": {
+                    "summary": "Jawaban AI tidak bisa dibaca",
+                    "value": {
+                      "status": "error",
+                      "code": "JAWABAN_AI_TIDAK_VALID",
+                      "message": "Jawaban dari AI tidak bisa dibaca. Coba lagi."
+                    }
+                  },
+                  "apiKeyBermasalah": {
+                    "summary": "API key Gemini tidak valid",
+                    "value": {
+                      "status": "error",
+                      "code": "API_KEY_BERMASALAH",
+                      "message": "API key Gemini tidak valid atau tidak punya akses. Periksa GEMINI_API_KEY di server AI."
+                    }
+                  },
+                  "modelTidakAda": {
+                    "summary": "Model Gemini tidak ditemukan",
+                    "value": {
+                      "status": "error",
+                      "code": "MODEL_TIDAK_ADA",
+                      "message": "Model Gemini tidak ditemukan. Periksa GEMINI_MODEL di server AI."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model klasifikasi belum dimuat, atau layanan AI belum siap / sedang bermasalah",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIError"
+                },
+                "examples": {
+                  "modelBelumDimuat": {
+                    "summary": "File model belum dimuat",
+                    "value": {
+                      "status": "error",
+                      "message": "Model belum dimuat. Pastikan file tuning_classification.joblib ada di folder yang sama dengan app.py"
+                    }
+                  },
+                  "apiKeyKosong": {
+                    "summary": "API key belum diatur",
+                    "value": {
+                      "status": "error",
+                      "code": "API_KEY_KOSONG",
+                      "message": "GEMINI_API_KEY belum diatur di server AI."
+                    }
+                  },
+                  "libraryKosong": {
+                    "summary": "Library Gemini belum terpasang",
+                    "value": {
+                      "status": "error",
+                      "code": "LIBRARY_KOSONG",
+                      "message": "Library google-genai belum terpasang di server AI."
+                    }
+                  },
+                  "geminiGagal": {
+                    "summary": "Gemini sedang bermasalah",
+                    "value": {
+                      "status": "error",
+                      "code": "GEMINI_GAGAL",
+                      "message": "Layanan Gemini sedang bermasalah. Coba lagi nanti."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gemini terlalu lama menjawab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIError"
+                },
+                "example": {
+                  "status": "error",
+                  "code": "GEMINI_LAMBAT",
+                  "message": "Gemini terlalu lama menjawab. Coba lagi nanti."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -449,6 +850,97 @@
           }
         }
       },
+      "RecommendResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendResult"
+            }
+          }
+        }
+      },
+      "RecommendResult": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true
+          },
+          "batch_id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true
+          },
+          "priority_sale_flag": {
+            "type": "boolean"
+          },
+          "priority_label": {
+            "type": "string",
+            "enum": [
+              "prioritas",
+              "bukan_prioritas"
+            ]
+          },
+          "probability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Peluang kelas \"prioritas\" (True), bukan peluang label yang terpilih"
+          },
+          "tindakan": {
+            "type": "string",
+            "description": "Kode tindakan yang disarankan. Pilihan yang boleh bergantung pada status prioritas, kategori, dan sisa hari (lihat deskripsi endpoint).",
+            "enum": [
+              "diskon",
+              "beli_1_gratis_1",
+              "bundling",
+              "tampil_paling_atas",
+              "promosi_digital",
+              "tarik_dari_penjualan",
+              "pertahankan",
+              "tahan_restock",
+              "restock"
+            ]
+          },
+          "tindakan_label": {
+            "type": "string",
+            "description": "Tulisan tindakan yang siap ditampilkan ke pengguna",
+            "example": "Beri diskon"
+          },
+          "diskon_persen": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 50,
+            "description": "Besar diskon dalam persen. Hanya terisi jika `tindakan` adalah `diskon`, selain itu null. Maksimal 50."
+          },
+          "alasan": {
+            "type": "string",
+            "description": "Alasan tindakan dalam Bahasa Indonesia, maksimal 400 karakter"
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -456,6 +948,35 @@
             "type": "string",
             "enum": [
               "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "AIError": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "Kode error dari layanan AI. Tidak ada pada error umum seperti model klasifikasi belum dimuat.",
+            "enum": [
+              "KUOTA_HABIS",
+              "API_KEY_KOSONG",
+              "API_KEY_BERMASALAH",
+              "LIBRARY_KOSONG",
+              "MODEL_TIDAK_ADA",
+              "GEMINI_LAMBAT",
+              "GEMINI_GAGAL",
+              "JAWABAN_AI_TIDAK_VALID",
+              "REKOMENDASI_GAGAL"
             ]
           },
           "message": {
