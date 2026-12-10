@@ -4,6 +4,10 @@ REST API klasifikasi prioritas penjualan produk - Royal PetCare.
 Alur: backend (Binta) kirim data batch -> API ini panggil model -> balas apakah
 batch itu perlu diprioritaskan untuk dijual.
 
+Endpoint:
+- POST /api/v1/predict    : klasifikasi prioritas saja
+- POST /api/v1/recommend  : klasifikasi + rekomendasi tindakan dari AI (logikanya di rekomendasi.py)
+
 Model: tuning_classification.joblib (Random Forest hasil GridSearchCV dari Ulul).
 Label model: priority_sale_flag (True = prioritas dijual, False = bukan prioritas).
 """
@@ -12,6 +16,8 @@ import os
 import joblib
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
+
+from rekomendasi import LayananAIError, buat_rekomendasi
 
 FOLDER = os.path.dirname(os.path.abspath(__file__))
 MODEL_DEFAULT = os.environ.get("MODEL_PATH", os.path.join(FOLDER, "tuning_classification.joblib"))
@@ -131,51 +137,39 @@ def create_app(model_path=MODEL_DEFAULT):
     model = muat_model(model_path)
     penyiap = Penyiap(model) if model is not None else None
 
-    @app.get("/docs")
-    def docs():
-        return SWAGGER_HTML
-
-    @app.get("/openapi.json")
-    def openapi_spec():
-        return send_from_directory(FOLDER, "openapi.json", mimetype="application/json")
-
-    @app.post("/api/v1/predict")
-    def predict():
+    def periksa_request():
+        """Cek model, body, dan isi items. Mengembalikan (items, respons_error)."""
         if model is None:
-            return jsonify({
+            return None, (jsonify({
                 "status": "error",
                 "message": "Model belum dimuat. Pastikan file tuning_classification.joblib "
                            "ada di folder yang sama dengan app.py",
-            }), 503
+            }), 503)
 
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
-            return jsonify({"status": "error", "message": "Body harus JSON yang valid"}), 400
+            return None, (jsonify({"status": "error", "message": "Body harus JSON yang valid"}), 400)
 
         items = data.get("items")
         if not isinstance(items, list) or len(items) == 0:
-            return jsonify({"status": "error",
-                            "message": "Field 'items' wajib berisi minimal 1 data"}), 400
+            return None, (jsonify({"status": "error",
+                                   "message": "Field 'items' wajib berisi minimal 1 data"}), 400)
 
         masalah = []
         for i, item in enumerate(items):
             for pesan in penyiap.cek_item(item):
                 masalah.append({"index": i, "message": pesan})
         if masalah:
-            return jsonify({"status": "error", "message": "Data tidak valid",
-                            "errors": masalah}), 422
+            return None, (jsonify({"status": "error", "message": "Data tidak valid",
+                                   "errors": masalah}), 422)
 
-        try:
-            tabel = penyiap.buat_tabel(items)
-            hasil = model.predict(tabel)
-            peluang = model.predict_proba(tabel)
-            kelas = list(model.classes_)
-            kolom_true = kelas.index(True)
-        except Exception as e:
-            app.logger.exception("Prediksi gagal")
-            return jsonify({"status": "error",
-                            "message": "Prediksi gagal, cek kecocokan data dengan model",
-                            "detail": str(e)}), 500
+        return items, None
+
+    def klasifikasi(items):
+        tabel = penyiap.buat_tabel(items)
+        hasil = model.predict(tabel)
+        peluang = model.predict_proba(tabel)
+        kolom_true = list(model.classes_).index(True)
 
         results = []
         for i, item in enumerate(items):
@@ -187,6 +181,51 @@ def create_app(model_path=MODEL_DEFAULT):
                 "priority_label": "prioritas" if prioritas else "bukan_prioritas",
                 "probability": round(float(peluang[i][kolom_true]), 4),
             })
+        return results
+
+    def gagal_prediksi(e):
+        app.logger.exception("Prediksi gagal")
+        return jsonify({"status": "error",
+                        "message": "Prediksi gagal, cek kecocokan data dengan model",
+                        "detail": str(e)}), 500
+
+    @app.get("/docs")
+    def docs():
+        return SWAGGER_HTML
+
+    @app.get("/openapi.json")
+    def openapi_spec():
+        return send_from_directory(FOLDER, "openapi.json", mimetype="application/json")
+
+    @app.post("/api/v1/predict")
+    def predict():
+        items, gagal = periksa_request()
+        if gagal:
+            return gagal
+        try:
+            results = klasifikasi(items)
+        except Exception as e:
+            return gagal_prediksi(e)
+        return jsonify({"status": "success", "results": results})
+
+    @app.post("/api/v1/recommend")
+    def recommend():
+        items, gagal = periksa_request()
+        if gagal:
+            return gagal
+        try:
+            hasil_klasifikasi = klasifikasi(items)
+        except Exception as e:
+            return gagal_prediksi(e)
+
+        try:
+            results = buat_rekomendasi(items, hasil_klasifikasi)
+        except LayananAIError as e:
+            return jsonify({"status": "error", "code": e.kode, "message": e.pesan}), e.status_http
+        except Exception:
+            app.logger.exception("Rekomendasi gagal")
+            return jsonify({"status": "error", "code": "REKOMENDASI_GAGAL",
+                            "message": "Rekomendasi gagal diproses. Coba lagi nanti."}), 500
 
         return jsonify({"status": "success", "results": results})
 
