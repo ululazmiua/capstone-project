@@ -7,17 +7,18 @@ batch itu perlu diprioritaskan untuk dijual.
 Endpoint:
 - POST /api/v1/predict    : klasifikasi prioritas saja
 - POST /api/v1/recommend  : klasifikasi + rekomendasi tindakan dari AI (logikanya di rekomendasi.py)
+- POST /api/v1/chat       : chatbot persediaan (logikanya di chatbot.py)
 
 Model: tuning_classification.joblib (Random Forest hasil GridSearchCV dari Ulul).
 Label model: priority_sale_flag (True = prioritas dijual, False = bukan prioritas).
 """
 import os
-
 import joblib
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
-from rekomendasi import LayananAIError, buat_rekomendasi
+from chatbot import BATAS_PESAN, DATA_DEFAULT, DataChatbotError, DataStok, buat_jawaban
+from rekomendasi import LayananAIError, buat_rekomendasi, wajib_prioritas
 
 FOLDER = os.path.dirname(os.path.abspath(__file__))
 MODEL_DEFAULT = os.environ.get("MODEL_PATH", os.path.join(FOLDER, "tuning_classification.joblib"))
@@ -132,10 +133,11 @@ class Penyiap:
         return pd.DataFrame(baris, columns=self.kolom)
 
 
-def create_app(model_path=MODEL_DEFAULT):
+def create_app(model_path=MODEL_DEFAULT, data_path=DATA_DEFAULT):
     app = Flask(__name__)
     model = muat_model(model_path)
     penyiap = Penyiap(model) if model is not None else None
+    data_stok = DataStok(data_path)
 
     def periksa_request():
         """Cek model, body, dan isi items. Mengembalikan (items, respons_error)."""
@@ -174,11 +176,17 @@ def create_app(model_path=MODEL_DEFAULT):
         results = []
         for i, item in enumerate(items):
             prioritas = bool(hasil[i])
+            sumber = "model"
+            # aturan kedaluwarsa: sisa hari sedikit dan stok masih banyak -> selalu prioritas
+            if not prioritas and wajib_prioritas(item):
+                prioritas = True
+                sumber = "aturan_kedaluwarsa"
             results.append({
                 "product_id": item.get("product_id"),
                 "batch_id": item.get("batch_id"),
                 "priority_sale_flag": prioritas,
                 "priority_label": "prioritas" if prioritas else "bukan_prioritas",
+                "priority_source": sumber,
                 "probability": round(float(peluang[i][kolom_true]), 4),
             })
         return results
@@ -228,6 +236,46 @@ def create_app(model_path=MODEL_DEFAULT):
                             "message": "Rekomendasi gagal diproses. Coba lagi nanti."}), 500
 
         return jsonify({"status": "success", "results": results})
+
+    def rekomendasi_untuk_chat(items):
+        """Dipakai chatbot: klasifikasi lalu rekomendasi, hanya untuk item yang datanya valid."""
+        valid = [it for it in items if not penyiap.cek_item(it)]
+        if not valid:
+            return []
+        return buat_rekomendasi(valid, klasifikasi(valid))
+
+    @app.post("/api/v1/chat")
+    def chat():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"status": "error", "message": "Body harus JSON yang valid"}), 400
+
+        pesan = data.get("message")
+        if not isinstance(pesan, str) or not pesan.strip():
+            return jsonify({"status": "error",
+                            "message": "Field 'message' wajib diisi (teks)"}), 400
+        if len(pesan) > BATAS_PESAN:
+            return jsonify({"status": "error",
+                            "message": f"Pesan terlalu panjang (maksimal {BATAS_PESAN} karakter)"}), 422
+
+        riwayat = data.get("history")
+        if riwayat is None:
+            riwayat = []
+        if not isinstance(riwayat, list):
+            return jsonify({"status": "error",
+                            "message": "Field 'history' harus berupa daftar"}), 400
+
+        try:
+            hasil = buat_jawaban(pesan.strip(), riwayat[-10:], data_stok,
+                                 rekomendasi_untuk_chat if model is not None else None)
+        except DataChatbotError as e:
+            return jsonify({"status": "error", "code": e.kode, "message": e.pesan}), e.status_http
+        except Exception:
+            app.logger.exception("Chatbot gagal")
+            return jsonify({"status": "error", "code": "CHATBOT_GAGAL",
+                            "message": "Chatbot gagal memproses pesan. Coba lagi nanti."}), 500
+
+        return jsonify({"status": "success", **hasil})
 
     return app
 
