@@ -42,6 +42,10 @@
     {
       "name": "Rekomendasi",
       "description": "Rekomendasi tindakan dari AI untuk batch produk yang sudah diklasifikasi"
+    },
+    {
+      "name": "Chatbot",
+      "description": "Chatbot persediaan untuk karyawan (stok, kedaluwarsa, terlaris, lambat terjual, rekomendasi)"
     }
   ],
   "paths": {
@@ -702,6 +706,310 @@
           }
         }
       }
+    },
+    "/api/v1/chat": {
+      "post": {
+        "tags": [
+          "Chatbot"
+        ],
+        "summary": "Tanya chatbot persediaan",
+        "description": "Karyawan bertanya dalam Bahasa Indonesia, chatbot menjawab dari **data stok** (bukan karangan AI).\n\n**Pertanyaan yang bisa dijawab:**\n- `stok`: jumlah stok produk atau kategori tertentu, atau total stok keseluruhan. Contoh: \"Berapa stok Unicat kaleng?\"\n- `kedaluwarsa`: batch yang mendekati kedaluwarsa (default 30 hari, bisa disebut \"dalam 7 hari\", \"1 minggu\", \"bulan ini\") atau yang sudah kedaluwarsa tetapi stoknya masih ada.\n- `terlaris`: produk dengan jumlah terjual terbanyak (default 5 produk, maksimal 10).\n- `lambat`: produk dengan persentase terjual terendah yang stoknya masih ada (slow-moving).\n- `rekomendasi`: rekomendasi tindakan (diskon, bundling, dan lainnya) untuk batch yang paling perlu diperhatikan. Memakai alur klasifikasi dan AI yang sama dengan `/recommend`, jadi aturan di sana juga berlaku.\n\n**Cara kerja:** angka dihitung oleh kode dari data stok, lalu AI (Gemini) merangkainya menjadi kalimat. Jawaban AI yang memuat angka di luar data otomatis dibuang dan diganti jawaban yang disusun langsung dari data (`source: rule`).\n\n**Di luar cakupan:** pertanyaan tentang penyakit atau pengobatan hewan (`intent: medis`) serta pemesanan, pembayaran, dan pelacakan pengiriman (`intent: transaksi`) ditolak dengan sopan. Pertanyaan yang tidak dipahami dijawab dengan contoh pertanyaan (`intent: tidak_dipahami`).\n\n**Kalau AI bermasalah:** pertanyaan tetap dijawab dengan status 200, `source` bernilai `rule`, dan `warning` menjelaskan penyebabnya. Aplikasi tidak perlu menangani error khusus untuk itu.\n\n**Catatan:**\n- Sisa hari kedaluwarsa dihitung dari tanggal kedaluwarsa terhadap hari ini.\n- Pertanyaan lanjutan (\"yang snack saja?\") dipahami lewat `history`.\n- Pertanyaan yang memakai AI atau rekomendasi lebih lambat. Pasang timeout sekitar 60 detik dan tampilkan loading di frontend.\n- Contoh nilai pada response hanya ilustrasi.",
+        "operationId": "chatInventory",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              },
+              "examples": {
+                "stokProduk": {
+                  "summary": "Stok produk",
+                  "value": {
+                    "message": "Berapa stok Unicat kaleng?"
+                  }
+                },
+                "mendekatiKedaluwarsa": {
+                  "summary": "Mendekati kedaluwarsa",
+                  "value": {
+                    "message": "Produk apa yang mendekati kedaluwarsa dalam 30 hari?"
+                  }
+                },
+                "terlaris": {
+                  "summary": "Produk terlaris",
+                  "value": {
+                    "message": "Tampilkan 3 produk terlaris"
+                  }
+                },
+                "rekomendasi": {
+                  "summary": "Rekomendasi tindakan",
+                  "value": {
+                    "message": "Rekomendasi tindakan untuk produk yang hampir kedaluwarsa"
+                  }
+                },
+                "pertanyaanLanjutan": {
+                  "summary": "Pertanyaan lanjutan dengan riwayat",
+                  "value": {
+                    "message": "yang snack saja?",
+                    "history": [
+                      {
+                        "role": "user",
+                        "content": "produk yang lambat terjual"
+                      },
+                      {
+                        "role": "assistant",
+                        "content": "5 produk paling lambat terjual ..."
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pertanyaan dijawab (termasuk jawaban penolakan atau permintaan memperjelas pertanyaan)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                },
+                "examples": {
+                  "stokProduk": {
+                    "summary": "Stok produk (dirangkai AI)",
+                    "value": {
+                      "status": "success",
+                      "reply": "Stok Unicat Kaleng All Varian (batch BTC00001) saat ini 12 unit. Sudah terjual 34 unit dan masih 400 hari sebelum kedaluwarsa.",
+                      "intent": "stok",
+                      "source": "ai",
+                      "data": [
+                        {
+                          "product_id": "PRD058",
+                          "batch_id": "BTC00001",
+                          "product_name": "UNICAT KALENG ALL VARIAN",
+                          "category": "Makanan Basah",
+                          "unit_price": 15000,
+                          "current_stock": 12,
+                          "quantity_sold": 34,
+                          "days_until_expiry": 400
+                        }
+                      ],
+                      "summary": {
+                        "total_batches": 1,
+                        "total_products": 1,
+                        "total_stock": 12,
+                        "stock_value": 180000,
+                        "shown": 1
+                      },
+                      "warning": null
+                    }
+                  },
+                  "kedaluwarsaTanpaAI": {
+                    "summary": "Mendekati kedaluwarsa, AI sedang tidak tersedia (dijawab dari data)",
+                    "value": {
+                      "status": "success",
+                      "reply": "Ada 2 batch yang kedaluwarsa dalam 30 hari dengan total stok 75 unit (nilai Rp1.470.000).\n- FISH O PLUS (batch BTC00210): stok 30, terjual 10, sisa 5 hari\n- SNACK MEO CREAMY BONITO 1 SACHET (batch BTC00003): stok 45, terjual 5, sisa 25 hari",
+                      "intent": "kedaluwarsa",
+                      "source": "rule",
+                      "data": [
+                        {
+                          "product_id": "PRD031",
+                          "batch_id": "BTC00210",
+                          "product_name": "FISH O PLUS",
+                          "category": "Vitamin & Suplemen",
+                          "unit_price": 40000,
+                          "current_stock": 30,
+                          "quantity_sold": 10,
+                          "days_until_expiry": 5
+                        },
+                        {
+                          "product_id": "PRD012",
+                          "batch_id": "BTC00003",
+                          "product_name": "SNACK MEO CREAMY BONITO 1 SACHET",
+                          "category": "Snack",
+                          "unit_price": 6000,
+                          "current_stock": 45,
+                          "quantity_sold": 5,
+                          "days_until_expiry": 25
+                        }
+                      ],
+                      "summary": {
+                        "total_batches": 2,
+                        "total_products": 2,
+                        "total_stock": 75,
+                        "stock_value": 1470000,
+                        "window_days": 30,
+                        "only_expired": false,
+                        "already_expired_batches_with_stock": 0,
+                        "shown": 2
+                      },
+                      "warning": "AI sedang tidak tersedia (KUOTA_HABIS). Jawaban disusun langsung dari data tanpa AI."
+                    }
+                  },
+                  "rekomendasi": {
+                    "summary": "Rekomendasi tindakan",
+                    "value": {
+                      "status": "success",
+                      "reply": "Rekomendasi tindakan untuk 1 batch yang paling perlu diperhatikan:\n- SUSU KITTEN MILK (batch BTC00120, sisa 2 hari, stok 30): Beri diskon 40%. Stok masih 30 dan hanya sisa 2 hari sebelum kedaluwarsa, jadi diberi diskon 40% agar cepat terjual.",
+                      "intent": "rekomendasi",
+                      "source": "ai",
+                      "data": [
+                        {
+                          "product_id": "PRD005",
+                          "batch_id": "BTC00120",
+                          "product_name": "SUSU KITTEN MILK",
+                          "category": "Susu",
+                          "unit_price": 30000,
+                          "current_stock": 30,
+                          "quantity_sold": 20,
+                          "days_until_expiry": 2,
+                          "priority_label": "prioritas",
+                          "priority_source": "aturan_kedaluwarsa",
+                          "probability": 0.3231,
+                          "tindakan": "diskon",
+                          "tindakan_label": "Beri diskon",
+                          "diskon_persen": 40,
+                          "alasan": "Stok masih 30 dan hanya sisa 2 hari sebelum kedaluwarsa, jadi diberi diskon 40% agar cepat terjual."
+                        }
+                      ],
+                      "summary": null,
+                      "warning": null
+                    }
+                  },
+                  "produkTidakDitemukan": {
+                    "summary": "Produk tidak ditemukan",
+                    "value": {
+                      "status": "success",
+                      "reply": "Tidak ada produk atau kategori yang cocok dengan: xyz123. Kategori yang ada: Makanan Basah, Makanan Kering, Perawatan, Snack, Susu, Vitamin & Suplemen. Gambaran umum: total 232 unit dari 10 batch (nilai stok Rp5.240.000).",
+                      "intent": "stok",
+                      "source": "rule",
+                      "data": [],
+                      "summary": {
+                        "total_batches": 10,
+                        "total_products": 7,
+                        "total_stock": 232,
+                        "stock_value": 5240000
+                      },
+                      "warning": null
+                    }
+                  },
+                  "diTolakMedis": {
+                    "summary": "Pertanyaan medis ditolak",
+                    "value": {
+                      "status": "success",
+                      "reply": "Maaf, saya tidak bisa mendiagnosis penyakit atau memberi saran pengobatan hewan. Silakan konsultasi langsung dengan dokter hewan. Saya bisa membantu informasi stok, kedaluwarsa, penjualan, dan rekomendasi tindakan untuk produk.",
+                      "intent": "medis",
+                      "source": "rule",
+                      "data": [],
+                      "summary": null,
+                      "warning": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body bukan objek JSON yang valid, `message` kosong atau bukan teks, atau `history` bukan array",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "bukanJson": {
+                    "summary": "Body bukan JSON",
+                    "value": {
+                      "status": "error",
+                      "message": "Body harus JSON yang valid"
+                    }
+                  },
+                  "messageKosong": {
+                    "summary": "message kosong",
+                    "value": {
+                      "status": "error",
+                      "message": "Field 'message' wajib diisi (teks)"
+                    }
+                  },
+                  "historyBukanDaftar": {
+                    "summary": "history bukan array",
+                    "value": {
+                      "status": "error",
+                      "message": "Field 'history' harus berupa daftar"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Pesan lebih dari 500 karakter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "status": "error",
+                  "message": "Pesan terlalu panjang (maksimal 500 karakter)"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "File data stok rusak atau kolomnya kurang, atau chatbot gagal memproses pesan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatError"
+                },
+                "examples": {
+                  "dataRusak": {
+                    "summary": "File data stok tidak bisa dibaca",
+                    "value": {
+                      "status": "error",
+                      "code": "DATA_STOK_RUSAK",
+                      "message": "File data stok tidak bisa dibaca."
+                    }
+                  },
+                  "kolomKurang": {
+                    "summary": "Kolom data stok kurang",
+                    "value": {
+                      "status": "error",
+                      "code": "KOLOM_DATA_KURANG",
+                      "message": "Kolom data stok kurang: product_name"
+                    }
+                  },
+                  "chatbotGagal": {
+                    "summary": "Kegagalan tak terduga",
+                    "value": {
+                      "status": "error",
+                      "code": "CHATBOT_GAGAL",
+                      "message": "Chatbot gagal memproses pesan. Coba lagi nanti."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Data stok untuk chatbot belum tersedia di server AI",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatError"
+                },
+                "example": {
+                  "status": "error",
+                  "code": "DATA_STOK_TIDAK_ADA",
+                  "message": "Data stok untuk chatbot belum tersedia di server AI. Letakkan file CSV stok di datasets/data_sintesis_stok_petshop.csv atau atur CHATBOT_DATA."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -842,6 +1150,14 @@
               "bukan_prioritas"
             ]
           },
+          "priority_source": {
+            "type": "string",
+            "enum": [
+              "model",
+              "aturan_kedaluwarsa"
+            ],
+            "description": "Asal status prioritas. `model` = hasil model klasifikasi. `aturan_kedaluwarsa` = model menyatakan bukan prioritas, tetapi batch tinggal 7 hari atau kurang dan stoknya masih minimal 30% dari stok awal, sehingga kode menetapkannya sebagai prioritas. `probability` tetap angka dari model, jadi bisa rendah walau labelnya prioritas."
+          },
           "probability": {
             "type": "number",
             "minimum": 0,
@@ -901,6 +1217,14 @@
               "prioritas",
               "bukan_prioritas"
             ]
+          },
+          "priority_source": {
+            "type": "string",
+            "enum": [
+              "model",
+              "aturan_kedaluwarsa"
+            ],
+            "description": "Asal status prioritas. `model` = hasil model klasifikasi. `aturan_kedaluwarsa` = model menyatakan bukan prioritas, tetapi batch tinggal 7 hari atau kurang dan stoknya masih minimal 30% dari stok awal, sehingga kode menetapkannya sebagai prioritas. `probability` tetap angka dari model, jadi bisa rendah walau labelnya prioritas."
           },
           "probability": {
             "type": "number",
@@ -1025,6 +1349,208 @@
             "type": "string"
           },
           "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatRequest": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Pertanyaan karyawan dalam Bahasa Indonesia",
+            "example": "Produk apa yang mendekati kedaluwarsa dalam 30 hari?"
+          },
+          "history": {
+            "type": "array",
+            "nullable": true,
+            "description": "Opsional. Percakapan sebelumnya, urutan lama ke baru (maksimal 10 terakhir dipakai). Dipakai untuk memahami pertanyaan lanjutan seperti \"yang snack saja?\".",
+            "items": {
+              "$ref": "#/components/schemas/ChatHistoryItem"
+            }
+          }
+        }
+      },
+      "ChatHistoryItem": {
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatRow": {
+        "type": "object",
+        "description": "Satu baris data pendukung jawaban, siap ditampilkan sebagai tabel. Kolom yang terisi bergantung pada `intent`: stok dan kedaluwarsa memakai data per batch, terlaris dan lambat memakai data per produk, rekomendasi memakai data per batch ditambah kolom tindakan.",
+        "properties": {
+          "product_id": {
+            "type": "string"
+          },
+          "batch_id": {
+            "type": "string",
+            "description": "Hanya pada data per batch"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": "integer",
+            "description": "Hanya pada data per batch"
+          },
+          "current_stock": {
+            "type": "integer"
+          },
+          "quantity_sold": {
+            "type": "integer",
+            "description": "Hanya pada data per batch"
+          },
+          "days_until_expiry": {
+            "type": "integer",
+            "description": "Hanya pada data per batch. Dihitung dari tanggal kedaluwarsa terhadap hari ini; negatif berarti sudah lewat."
+          },
+          "total_sold": {
+            "type": "integer",
+            "description": "Hanya pada terlaris dan lambat (jumlah terjual semua batch produk itu)"
+          },
+          "sold_percent": {
+            "type": "number",
+            "description": "Hanya pada terlaris dan lambat (persen terjual dari stok awal semua batch)"
+          },
+          "priority_label": {
+            "type": "string",
+            "enum": [
+              "prioritas",
+              "bukan_prioritas"
+            ],
+            "description": "Hanya pada rekomendasi"
+          },
+          "priority_source": {
+            "type": "string",
+            "enum": [
+              "model",
+              "aturan_kedaluwarsa"
+            ],
+            "description": "Hanya pada rekomendasi. Lihat penjelasan pada `Result`."
+          },
+          "probability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Hanya pada rekomendasi"
+          },
+          "tindakan": {
+            "type": "string",
+            "description": "Hanya pada rekomendasi. Kode tindakan, sama seperti pada `/recommend`."
+          },
+          "tindakan_label": {
+            "type": "string",
+            "description": "Hanya pada rekomendasi"
+          },
+          "diskon_persen": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Hanya pada rekomendasi. Maksimal 50, null kalau tindakannya bukan diskon."
+          },
+          "alasan": {
+            "type": "string",
+            "description": "Hanya pada rekomendasi"
+          }
+        }
+      },
+      "ChatResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "reply": {
+            "type": "string",
+            "description": "Jawaban chatbot, siap ditampilkan. Bisa berisi beberapa baris (daftar dengan tanda \"-\")."
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "stok",
+              "kedaluwarsa",
+              "terlaris",
+              "lambat",
+              "rekomendasi",
+              "sapaan",
+              "tidak_dipahami",
+              "transaksi",
+              "medis"
+            ],
+            "description": "Jenis pertanyaan yang dikenali. `transaksi` dan `medis` berarti pertanyaan ditolak karena di luar cakupan."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "rule"
+            ],
+            "description": "`ai` = kalimat jawaban dirangkai Gemini dari data. `rule` = disusun langsung dari data tanpa AI (pertanyaan tetap dijawab, misalnya saat Gemini bermasalah atau jawabannya memuat angka yang tidak ada di data)."
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatRow"
+            },
+            "description": "Data pendukung (maksimal 10 baris). Array kosong kalau tidak ada."
+          },
+          "summary": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Ringkasan angka. Pada stok dan kedaluwarsa: `total_batches`, `total_products`, `total_stock`, `stock_value` (rupiah), `shown`. Pada kedaluwarsa ditambah `window_days`, `only_expired`, `already_expired_batches_with_stock`. Pada terlaris dan lambat: `ranking_by`, `shown`. Null pada rekomendasi dan jawaban tetap."
+          },
+          "warning": {
+            "type": "string",
+            "nullable": true,
+            "description": "Catatan yang perlu ditampilkan, misalnya AI sedang tidak tersedia. Null kalau tidak ada."
+          }
+        }
+      },
+      "ChatError": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "DATA_STOK_TIDAK_ADA",
+              "DATA_STOK_RUSAK",
+              "KOLOM_DATA_KURANG",
+              "CHATBOT_GAGAL"
+            ]
+          },
+          "message": {
             "type": "string"
           }
         }
