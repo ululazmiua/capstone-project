@@ -1,4 +1,6 @@
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import axios from 'axios'
 import { dtxt, fmtDate } from '../util.js'
 import { usePrediksiPrioritas } from '../prediksiAi.js'
 
@@ -6,8 +8,6 @@ const selectClass =
   'min-w-0 flex-1 rounded-[10px] border border-[#dfe7e1] bg-white px-3 py-2.5 text-[#19352e] outline-none focus:border-[#7eae96] sm:flex-none'
 
 const cellClass = 'border-b border-[#edf0ed] px-2 py-3 align-middle text-xs'
-
-// Kolom angka ditampilkan rata tengah
 const numericHeadings = ['Stok awal', 'Terjual', 'Stok saat ini']
 
 function AiPill({ priority }) {
@@ -21,7 +21,7 @@ function AiPill({ priority }) {
 
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#fdecea] px-2.5 py-[5px] text-[11px] font-bold leading-tight text-[#c2412f]">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7.5v5.5" />
         <path d="M12 16.5h.01" />
@@ -36,15 +36,24 @@ function SaranPopover({ saran, onClose }) {
 
   useEffect(() => {
     function handleDown(event) {
-      if (ref.current && !ref.current.contains(event.target) && !event.target.closest('[data-saran-button]')) onClose()
+      if (
+        ref.current &&
+        !ref.current.contains(event.target) &&
+        !event.target.closest('[data-saran-button]')
+      ) {
+        onClose()
+      }
     }
+
     function handleKey(event) {
       if (event.key === 'Escape') onClose()
     }
+
     document.addEventListener('mousedown', handleDown)
     document.addEventListener('keydown', handleKey)
     window.addEventListener('scroll', onClose, true)
     window.addEventListener('resize', onClose)
+
     return () => {
       document.removeEventListener('mousedown', handleDown)
       document.removeEventListener('keydown', handleKey)
@@ -54,9 +63,15 @@ function SaranPopover({ saran, onClose }) {
   }, [onClose])
 
   const width = 288
-  const left = Math.max(12, Math.min(saran.rect.right - width + 40, window.innerWidth - width - 12))
+  const left = Math.max(
+    12,
+    Math.min(saran.rect.right - width + 40, window.innerWidth - width - 12)
+  )
   const below = saran.rect.bottom + 8
-  const top = below + 140 > window.innerHeight ? Math.max(12, saran.rect.top - 148) : below
+  const top =
+    below + 140 > window.innerHeight
+      ? Math.max(12, saran.rect.top - 148)
+      : below
 
   return (
     <div
@@ -72,13 +87,27 @@ function SaranPopover({ saran, onClose }) {
         aria-label="Tutup saran"
         className="absolute right-3 top-3 text-[#788984] hover:text-[#19352e]"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-          <path d="M6 6l12 12M18 6 6 18" />
-        </svg>
+        ×
       </button>
-      <p className="mb-1 pr-6 text-xs font-bold text-[#19352e]">Saran Tindakan:</p>
-      <p className="mb-1 text-xs font-semibold text-[#1f78b4]">{saran.action}</p>
-      {saran.reason && <p className="text-xs leading-relaxed text-[#3f544c]">{saran.reason}</p>}
+
+      <p className="mb-1 pr-6 text-xs font-bold text-[#19352e]">
+        Saran Tindakan:
+      </p>
+
+      {saran.loading ? (
+        <p className="text-xs text-[#788984]">
+          Sedang memproses rekomendasi AI...
+        </p>
+      ) : (
+        <>
+          <p className="mb-1 text-xs font-semibold text-[#1f78b4]">
+            {saran.action}
+          </p>
+          <p className="text-xs leading-relaxed text-[#3f544c]">
+            {saran.reason}
+          </p>
+        </>
+      )}
     </div>
   )
 }
@@ -90,8 +119,11 @@ export default function Batch({ data = [] }) {
   const [ai, setAi] = useState('all')
   const [limit, setLimit] = useState(30)
   const [saran, setSaran] = useState(null)
+
   const closeSaran = useCallback(() => setSaran(null), [])
-  const { state: aiState, byBatch, reload: reloadAi } = usePrediksiPrioritas()
+
+  const { state: aiState, byBatch, reload: reloadAi } =
+    usePrediksiPrioritas()
 
   const cats = useMemo(
     () => [...new Set(data.map((b) => b.category).filter(Boolean))].sort(),
@@ -105,9 +137,14 @@ export default function Batch({ data = [] }) {
         .filter((b) => cat === 'all' || b.category === cat)
         .filter((b) => {
           if (ai === 'all') return true
+
           const result = byBatch.get(String(b.batch_id))
+
           if (!result) return false
-          return ai === 'prioritas' ? result.priority_sale_flag : !result.priority_sale_flag
+
+          return ai === 'prioritas'
+            ? result.priority_sale_flag
+            : !result.priority_sale_flag
         })
         .filter(
           (b) =>
@@ -122,6 +159,80 @@ export default function Batch({ data = [] }) {
     [data, q, st, cat, ai, byBatch]
   )
 
+  const handleLihatSaran = async (event, batchId) => {
+    if (saran?.id === batchId) {
+      setSaran(null)
+      return
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect()
+
+    setSaran({
+      id: batchId,
+      loading: true,
+      action: '',
+      reason: '',
+      rect,
+    })
+
+    try {
+      const response = await axios.post(
+        `http://127.0.0.1:5000/api/prediksi/${encodeURIComponent(batchId)}/rekomendasi`,
+        {},
+        { timeout: 150000 }
+      )
+
+      const result = response.data?.data
+
+      if (!response.data?.success || !result) {
+        throw new Error(
+          response.data?.message || 'Rekomendasi tidak berhasil diperoleh.'
+        )
+      }
+
+      const action =
+        result.tindakan_label ||
+        result.recommendation ||
+        result.tindakan ||
+        'Rekomendasi belum tersedia'
+
+      const actionText =
+        result.tindakan === 'diskon' && result.diskon_persen
+          ? `${action} ${result.diskon_persen}%`
+          : action
+
+      setSaran((current) => {
+        if (current?.id !== batchId) return current
+
+        return {
+          ...current,
+          loading: false,
+          action: actionText,
+          reason:
+            result.alasan ||
+            result.reason ||
+            'Tidak ada penjelasan tambahan dari AI.',
+        }
+      })
+    } catch (error) {
+      console.error('Gagal mengambil rekomendasi:', error.response?.data || error)
+
+      setSaran((current) => {
+        if (current?.id !== batchId) return current
+
+        return {
+          ...current,
+          loading: false,
+          action: 'Rekomendasi gagal dimuat',
+          reason:
+            error.response?.data?.message ||
+            error.message ||
+            'Terjadi kesalahan saat menghubungi server AI.',
+        }
+      })
+    }
+  }
+
   const resetLimit = () => setLimit(30)
 
   return (
@@ -129,6 +240,7 @@ export default function Batch({ data = [] }) {
       <h2 className="text-[22px] font-bold leading-tight tracking-[-0.04em] sm:text-[28px]">
         Stok &amp; Batch
       </h2>
+
       <p className="mb-[22px] mt-[7px] text-sm text-[#788984]">
         Diurutkan dari yang paling dekat kedaluwarsa
       </p>
@@ -148,7 +260,6 @@ export default function Batch({ data = [] }) {
 
         <select
           className={selectClass}
-          aria-label="Filter masa kedaluwarsa"
           value={st}
           onChange={(event) => {
             setSt(event.target.value)
@@ -164,7 +275,6 @@ export default function Batch({ data = [] }) {
 
         <select
           className={selectClass}
-          aria-label="Filter kategori"
           value={cat}
           onChange={(event) => {
             setCat(event.target.value)
@@ -181,7 +291,6 @@ export default function Batch({ data = [] }) {
 
         <select
           className={selectClass}
-          aria-label="Filter prioritas"
           value={ai}
           onChange={(event) => {
             setAi(event.target.value)
@@ -197,7 +306,11 @@ export default function Batch({ data = [] }) {
       {aiState === 'error' && (
         <div className="mb-3 rounded-lg bg-[#fbeae7] px-3 py-3 text-sm text-[#a43e32]" role="alert">
           Status prioritas dari model AI belum bisa ditampilkan.{' '}
-          <button type="button" className="font-bold underline" onClick={reloadAi}>
+          <button
+            type="button"
+            className="font-bold underline"
+            onClick={reloadAi}
+          >
             Coba lagi
           </button>
         </div>
@@ -227,7 +340,9 @@ export default function Batch({ data = [] }) {
                   <th
                     key={heading}
                     className={`border-b border-[#e6ece7] px-2 py-2.5 text-[10px] font-bold uppercase tracking-[0.07em] text-[#809089] ${
-                      numericHeadings.includes(heading) ? 'text-center' : 'text-left'
+                      numericHeadings.includes(heading)
+                        ? 'text-center'
+                        : 'text-left'
                     }`}
                   >
                     {heading}
@@ -235,53 +350,67 @@ export default function Batch({ data = [] }) {
                 ))}
               </tr>
             </thead>
+
             <tbody>
               {rows.slice(0, limit).map((b) => {
                 const result = byBatch.get(String(b.batch_id))
+                const expired =
+                  b.status === 'KADALUARSA' ||
+                  Number(b.days_until_expiry) < 0
 
                 return (
                   <tr className="hover:bg-[#fafcf9]" key={b.batch_id}>
                     <td className={`${cellClass} min-w-[190px]`}>
-                      <b className="text-xs font-semibold">{b.product_name}</b>
+                      <b className="text-xs font-semibold">
+                        {b.product_name}
+                      </b>
                     </td>
+
                     <td className={cellClass}>{b.category}</td>
-                    <td className={`${cellClass} whitespace-nowrap`}>{b.batch_number}</td>
-                    <td className={`${cellClass} text-center`}>{b.initial_stock}</td>
-                    <td className={`${cellClass} text-center`}>{b.quantity_sold}</td>
-                    <td className={`${cellClass} text-center`}>{b.current_stock}</td>
-                    <td className={`${cellClass} whitespace-nowrap`}>{fmtDate(b.expiry_date)}</td>
-                    <td className={`${cellClass} whitespace-nowrap`}>{dtxt(b.days_until_expiry)}</td>
+                    <td className={`${cellClass} whitespace-nowrap`}>
+                      {b.batch_number}
+                    </td>
+                    <td className={`${cellClass} text-center`}>
+                      {b.initial_stock}
+                    </td>
+                    <td className={`${cellClass} text-center`}>
+                      {b.quantity_sold}
+                    </td>
+                    <td className={`${cellClass} text-center`}>
+                      {b.current_stock}
+                    </td>
+                    <td className={`${cellClass} whitespace-nowrap`}>
+                      {fmtDate(b.expiry_date)}
+                    </td>
+                    <td className={`${cellClass} whitespace-nowrap`}>
+                      {dtxt(b.days_until_expiry)}
+                    </td>
+
                     <td className={cellClass}>
                       {result ? (
                         <AiPill priority={result.priority_sale_flag} />
                       ) : (
-                        <span className="text-[#9aa7a1]">{aiState === 'loading' ? '…' : '–'}</span>
+                        <span className="text-[#9aa7a1]">
+                          {aiState === 'loading' ? '…' : '–'}
+                        </span>
                       )}
                     </td>
+
                     <td className={cellClass}>
-                      {result?.tindakan_label && result.tindakan !== 'pertahankan' ? (
+                      {!expired && result ? (
                         <button
                           type="button"
                           data-saran-button
                           aria-expanded={saran?.id === b.batch_id}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#1f78b4] px-2.5 py-[5px] text-[11px] font-semibold text-white hover:bg-[#19689c]"
-                          onClick={(event) => {
-                            if (saran?.id === b.batch_id) return setSaran(null)
-                            setSaran({
-                              id: b.batch_id,
-                              action:
-                                result.tindakan === 'diskon' && result.diskon_persen
-                                  ? `${result.tindakan_label} ${result.diskon_persen}%`
-                                  : result.tindakan_label,
-                              reason: result.alasan,
-                              rect: event.currentTarget.getBoundingClientRect(),
-                            })
-                          }}
+                          disabled={saran?.id === b.batch_id && saran.loading}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#1f78b4] px-2.5 py-[5px] text-[11px] font-semibold text-white hover:bg-[#19689c] disabled:opacity-60"
+                          onClick={(event) =>
+                            handleLihatSaran(event, b.batch_id)
+                          }
                         >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" />
-                          </svg>
-                          Lihat Saran
+                          {saran?.id === b.batch_id && saran.loading
+                            ? 'Memproses...'
+                            : 'Lihat Saran'}
                         </button>
                       ) : (
                         <span className="text-[#9aa7a1]">–</span>
@@ -307,7 +436,9 @@ export default function Batch({ data = [] }) {
         )}
       </div>
 
-      {saran && <SaranPopover saran={saran} onClose={closeSaran} />}
+      {saran && (
+        <SaranPopover saran={saran} onClose={closeSaran} />
+      )}
     </>
   )
 }
