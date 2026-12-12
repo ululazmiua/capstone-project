@@ -1,5 +1,6 @@
 import logo from '../../Logo.jpg'
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import Chatbot from '../components/Chatbot.jsx'
 
 export default function DashboardLayout({
   role,
@@ -167,6 +168,8 @@ export default function DashboardLayout({
 
         {state === 'ok' && <Outlet />}
       </main>
+
+      <Chatbot user={user} onLogout={onLogout} />
     </div>
   )
 }

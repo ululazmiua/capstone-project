@@ -74,7 +74,7 @@ export default function Login({ onLogin, onRegisterClick }) {
       })
 
       const account = response?.user || response
-      onLogin?.(account)
+      onLogin?.({ ...account, token: response?.token })
     } catch (err) {
       setError(err?.message || 'Email/username atau password salah.')
     } finally {
