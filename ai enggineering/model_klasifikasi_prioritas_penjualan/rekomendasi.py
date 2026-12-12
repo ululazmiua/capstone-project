@@ -20,6 +20,11 @@ MODEL_DEFAULT = "gemini-3.5-flash"
 UKURAN_KELOMPOK = 25   # jumlah produk dalam satu kali panggilan Gemini
 DISKON_MAKS = 50       # batas diskon dari Royal PetCare (persen)
 
+# Aturan kedaluwarsa: batch yang tinggal sedikit hari tetapi stoknya masih banyak
+# selalu dianggap prioritas, apa pun kata model.
+HARI_PRIORITAS = 7         # sisa hari paling banyak
+RASIO_STOK_BANYAK = 0.3    # stok sekarang minimal 30% dari stok awal dianggap masih banyak
+
 NAMA_TINDAKAN = {
     "diskon": "Beri diskon",
     "beli_1_gratis_1": "Beli 1 gratis 1",
@@ -101,6 +106,15 @@ class LayananAIError(Exception):
 
 
 # aturan bisnis
+
+def wajib_prioritas(item):
+    """True kalau batch tinggal HARI_PRIORITAS hari atau kurang dan stoknya masih banyak."""
+    awal = item["initial_stock"]
+    if awal <= 0:
+        return False
+    return (0 <= item["days_until_expiry"] <= HARI_PRIORITAS
+            and item["current_stock"] / awal >= RASIO_STOK_BANYAK)
+
 
 def rentang_diskon(sisa_hari):
     """Batas diskon (bawah, atas) menurut sisa hari. Angka sementara, boleh diubah."""
@@ -281,6 +295,7 @@ def susun_hasil(r):
         "batch_id": h["batch_id"],
         "priority_sale_flag": h["priority_sale_flag"],
         "priority_label": h["priority_label"],
+        "priority_source": h.get("priority_source", "model"),
         "probability": h["probability"],
         "tindakan": tindakan,
         "tindakan_label": NAMA_TINDAKAN[tindakan],
