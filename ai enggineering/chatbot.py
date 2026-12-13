@@ -1,13 +1,3 @@
-"""
-Logika chatbot persediaan Royal PetCare.
-
-app.py hanya mengurus API. File ini mengurus semua urusan chatbot:
-1. Membaca data stok (file CSV).
-2. Memahami jenis pertanyaan: stok, mendekati kedaluwarsa, terlaris, lambat terjual, rekomendasi.
-3. Menghitung jawabannya dari data. Angka dihitung oleh kode, bukan oleh AI, supaya pasti benar.
-4. Meminta Gemini merangkai jawaban dalam Bahasa Indonesia. Kalau Gemini gagal atau
-   jawabannya memuat angka yang tidak ada di data, jawaban disusun langsung dari data.
-"""
 import json
 import os
 import re
@@ -24,9 +14,10 @@ DATA_DEFAULT = os.environ.get(
 BATAS_PESAN = 500          # panjang maksimal pesan (karakter)
 BATAS_BARIS = 10           # jumlah baris maksimal yang ditampilkan
 JUMLAH_TOP = 5             # jumlah default untuk terlaris dan lambat terjual
-JUMLAH_REKOMENDASI = 5     # jumlah batch yang diberi rekomendasi tindakan
+JUMLAH_REKOMENDASI = 5     # jumlah default rekomendasi tindakan
 HARI_DEFAULT = 30          # batas "mendekati kedaluwarsa" kalau tidak disebut
 HARI_MENDESAK = 90         # batch dengan sisa hari di bawah ini diutamakan untuk rekomendasi
+MAKS_RIWAYAT_AI = 4        # jumlah pesan riwayat terakhir yang dikirim ke Gemini
 
 KOLOM_WAJIB = ["product_id", "batch_id", "product_name", "category",
                "unit_price", "initial_stock", "quantity_sold", "current_stock"]
@@ -110,14 +101,20 @@ KATA_MEDIS = ["penyakit", "diagnos", "gejala", "resep", "dosis", "mengobati", "p
               "sakit apa", "dokter hewan"]
 KATA_REKOMENDASI = ["rekomendasi", "saran", "tindakan", "sebaiknya", "harus diapakan",
                     "apa yang harus", "perlu dilakukan", "diskon", "promo", "prioritas",
-                    "didahulukan", "dijual duluan", "dijual lebih dulu", "segera dijual"]
+                    "didahulukan", "dijual duluan", "dijual lebih dulu", "segera dijual",
+                    "bundling", "cuci gudang", "strategi", "fokus jual", "cocok dijual",
+                    "layak dijual", "bagusnya dijual", "enaknya dijual", "potongan harga",
+                    "obral", "habiskan"]
 KATA_KEDALUWARSA = ["kedaluwarsa", "kadaluarsa", "kadaluwarsa", "kedaluarsa", "expired",
-                    "expire", "hampir basi", "masa simpan"]
+                    "expire", "hampir basi", "masa simpan", "exp"]
 KATA_TERLARIS = ["terlaris", "paling laku", "paling laris", "best seller", "bestseller",
-                 "paling banyak terjual", "banyak terjual", "laris"]
+                 "paling banyak terjual", "banyak terjual", "laris", "favorit"]
 KATA_LAMBAT = ["lambat", "slow", "kurang laku", "tidak laku", "belum laku",
-               "paling sedikit terjual", "mandek", "menumpuk"]
+               "paling sedikit terjual", "mandek", "menumpuk", "seret", "sepi"]
 KATA_STOK = ["stok", "stock", "sisa", "tersedia", "jumlah", "berapa", "harga"]
+KATA_UMUM_TOKO = ["kondisi", "ringkasan", "rangkuman", "laporan", "performa", "evaluasi",
+                  "jualan", "penjualan", "perhatian", "aman", "overview", "summary",
+                  "toko", "gudang", "persediaan", "inventaris", "inventory"]
 
 KATA_UMUM = {
     "produk", "barang", "yang", "apa", "saja", "ada", "berapa", "di", "ke", "dan", "atau",
@@ -128,23 +125,27 @@ KATA_UMUM = {
     "sudah", "akan", "harus", "kah", "nya", "saya", "kami", "kita", "mohon", "info",
     "informasi", "tentang", "soal", "cek", "cari", "carikan", "ingin", "punya", "toko",
     "gudang", "kamu", "anda", "lebih", "sangat", "mendekati", "hampir", "segera", "saat",
+    "berikan", "beri", "pilih", "pilihkan", "opsi", "pilihan", "jual", "dijual", "cocok",
+    "bagus", "enak", "enaknya", "bagusnya", "persen", "butuh", "perlu", "bikin", "buat",
+    "coba", "kira", "menurut", "menurutmu", "nih", "sih", "aja", "saja", "gak", "tidak",
+    "nggak", "belum", "top", "fokus", "butuh", "perhatian", "sebesar", "sekitar",
 }
 STOPWORD = set(KATA_UMUM)
 for _daftar in (KATA_TRANSAKSI, KATA_MEDIS, KATA_REKOMENDASI, KATA_KEDALUWARSA,
-                KATA_TERLARIS, KATA_LAMBAT, KATA_STOK):
+                KATA_TERLARIS, KATA_LAMBAT, KATA_STOK, KATA_UMUM_TOKO):
     for _frasa in _daftar:
         STOPWORD.update(re.findall(r"[a-z0-9]+", _frasa))
 
 PESAN_BANTUAN = (
-    "Maaf, saya belum paham pertanyaannya. Saya bisa membantu soal persediaan, misalnya:\n"
+    "Maaf, saya belum paham maksud pertanyaannya. Kamu bisa tanya seputar persediaan Royal PetCare, misalnya:\n"
     "- \"Berapa stok Unicat kaleng?\"\n"
-    "- \"Produk apa yang mendekati kedaluwarsa dalam 30 hari?\"\n"
-    "- \"Produk terlaris\"\n"
-    "- \"Produk yang lambat terjual\"\n"
-    "- \"Rekomendasi tindakan untuk produk yang hampir kedaluwarsa\"")
-PESAN_SAPAAN = ("Halo! Saya asisten persediaan Royal PetCare. Tanyakan stok, produk mendekati "
-                "kedaluwarsa, produk terlaris, produk yang lambat terjual, atau minta "
-                "rekomendasi tindakan.")
+    "- \"Produk apa yang mendekati kedaluwarsa minggu ini?\"\n"
+    "- \"Berikan 3 produk yang cocok didiskon 30% minggu ini\"\n"
+    "- \"Produk terlaris dan yang paling lambat terjual\"\n"
+    "- \"Gimana kondisi stok toko saat ini?\"")
+PESAN_SAPAAN = ("Halo! Saya asisten persediaan Royal PetCare. Kamu bisa tanya soal stok, "
+                "produk mendekati kedaluwarsa, produk terlaris, stok lambat terjual, atau "
+                "minta rekomendasi promo dan diskon.")
 PESAN_MEDIS = ("Maaf, saya tidak bisa mendiagnosis penyakit atau memberi saran pengobatan hewan. "
                "Silakan konsultasi langsung dengan dokter hewan. Saya bisa membantu informasi "
                "stok, kedaluwarsa, penjualan, dan rekomendasi tindakan untuk produk.")
@@ -193,6 +194,8 @@ def deteksi_intent(t):
         return "lambat"
     if _ada(t, KATA_STOK):
         return "stok"
+    if _ada(t, KATA_UMUM_TOKO):
+        return "umum"
     return None
 
 
@@ -202,8 +205,15 @@ def _sapaan(t):
         r"assalamualaikum)\b", t) is not None
 
 
+def _ada_batas_waktu(t):
+    return re.search(
+        r"\d+\s*(hari|minggu|bulan)|hari ini|besok|minggu ini|seminggu|bulan ini|sebulan",
+        t,
+    ) is not None
+
+
 def ambil_batas_hari(t):
-    """Batas hari untuk 'mendekati kedaluwarsa', dibaca dari pertanyaan."""
+    """Batas hari untuk 'mendekati kedaluwarsa' atau horizon promo, dibaca dari pertanyaan."""
     m = re.search(r"(\d+)\s*(hari|minggu|bulan)", t)
     if m:
         kali = {"hari": 1, "minggu": 7, "bulan": 30}[m.group(2)]
@@ -220,10 +230,25 @@ def ambil_batas_hari(t):
 
 
 def ambil_jumlah(t, default=JUMLAH_TOP):
-    m = re.search(r"(\d+)\s*(produk|barang|teratas|item)", t)
-    if m:
-        return max(1, min(int(m.group(1)), BATAS_BARIS))
+    """Mengambil jumlah item yang diminta (mis. '3 produk', 'top 3', 'berikan 3')."""
+    pola_list = [
+        r"\b(\d+)\s*(?:produk|barang|teratas|item|batch|opsi|pilihan|rekomendasi|merk|merek)\b",
+        r"\btop\s*(\d+)\b",
+        r"\b(?:berikan|beri|kasih|sebutkan|tampilkan|pilih(?:kan)?|rekomendasikan)\s+(\d+)\b(?!\s*(?:%|persen|hari|minggu|bulan|rb|ribu|jt|juta))",
+    ]
+    for pola in pola_list:
+        m = re.search(pola, t)
+        if m:
+            return max(1, min(int(m.group(1)), BATAS_BARIS))
     return default
+
+
+def ambil_target_diskon(t):
+    """Mengambil angka persen diskon bila disebut (mis. 'diskon 30%' -> 30)."""
+    m = re.search(r"(?:diskon|potongan|promo)\s*(?:sebesar|sekitar|sampai|hingga)?\s*(\d+)\s*%?", t)
+    if not m and ("diskon" in t or "promo" in t or "potongan" in t):
+        m = re.search(r"(\d+)\s*(?:%|persen)", t)
+    return int(m.group(1)) if m else None
 
 
 def saring_produk(df, t):
@@ -333,11 +358,9 @@ def _hitung_stok(df, t):
 def _hitung_kedaluwarsa(df, t):
     sub, _ = saring_produk(df, t)
     sub = sub[sub["current_stock"] > 0]
-    kata_lewat = r"(kedaluwarsa|kadaluarsa|kadaluwarsa|kedaluarsa|expired|lewat)"
+    kata_lewat = r"(kedaluwarsa|kadaluarsa|kadaluwarsa|kedaluarsa|expired|lewat|exp)"
     ada_jangka = re.search(r"\d+\s*(hari|minggu|bulan)|hari ini|besok|minggu ini|bulan ini|"
                            r"seminggu|sebulan|dalam|mendekati|hampir|akan", t) is not None
-    # "sudah kedaluwarsa" selalu berarti yang sudah lewat. "yang kedaluwarsa" juga,
-    # kecuali pertanyaannya menyebut jangka waktu ("yang kedaluwarsa dalam 1 minggu").
     sudah_lewat = (re.search(r"\b(sudah|telah)\s+" + kata_lewat, t) is not None
                    or (re.search(r"\byang\s+" + kata_lewat, t) is not None and not ada_jangka))
     if sudah_lewat:
@@ -346,12 +369,13 @@ def _hitung_kedaluwarsa(df, t):
     else:
         batas = ambil_batas_hari(t)
         pilih = sub[(sub["sisa_hari"] >= 0) & (sub["sisa_hari"] <= batas)].sort_values("sisa_hari")
+    n = ambil_jumlah(t, default=BATAS_BARIS)
     ringkasan = _ringkasan(pilih)
     ringkasan["window_days"] = batas
     ringkasan["only_expired"] = bool(sudah_lewat)
     ringkasan["already_expired_batches_with_stock"] = int((sub["sisa_hari"] < 0).sum())
-    ringkasan["shown"] = int(min(len(pilih), BATAS_BARIS))
-    return _hasil("kedaluwarsa", _baris_batch(pilih.head(BATAS_BARIS)), ringkasan,
+    ringkasan["shown"] = int(min(len(pilih), n))
+    return _hasil("kedaluwarsa", _baris_batch(pilih.head(n)), ringkasan,
                   kosong=pilih.empty)
 
 
@@ -376,6 +400,28 @@ def _hitung_lambat(df, t):
     return _hasil("lambat", _baris_produk(agg), {"ranking_by": "sold_percent", "shown": int(len(agg))})
 
 
+def _hitung_umum(df, t):
+    """Snapshot ringkas toko untuk menjawab pertanyaan umum secara luwes."""
+    sub, info = saring_produk(df, t)
+    aktif = sub[sub["current_stock"] > 0]
+    segera_exp = aktif[(aktif["sisa_hari"] >= 0) & (aktif["sisa_hari"] <= HARI_DEFAULT)].sort_values("sisa_hari")
+    agg = _per_produk(sub)
+    terlaris = agg.sort_values(["total_sold", "product_name"], ascending=[False, True]).head(3)
+    lambat = agg[agg["current_stock"] > 0].sort_values(
+        ["sold_percent", "current_stock"], ascending=[True, False]).head(3)
+
+    ringkasan = _ringkasan(sub)
+    ringkasan["already_expired_batches_with_stock"] = int((aktif["sisa_hari"] < 0).sum())
+    ringkasan["near_expiry_30d_batches"] = int(len(segera_exp))
+    ringkasan["top_selling"] = _baris_produk(terlaris)
+    ringkasan["slow_moving"] = _baris_produk(lambat)
+
+    catatan = None
+    if info["ada_filter"]:
+        catatan = "Data disaring sesuai kategori/produk yang disebut di pertanyaan."
+    return _hasil("umum", _baris_batch(segera_exp.head(5)), ringkasan, catatan=catatan)
+
+
 def hitung(intent, df, t):
     if intent == "stok":
         return _hitung_stok(df, t)
@@ -383,10 +429,12 @@ def hitung(intent, df, t):
         return _hitung_kedaluwarsa(df, t)
     if intent == "terlaris":
         return _hitung_terlaris(df, t)
+    if intent == "umum":
+        return _hitung_umum(df, t)
     return _hitung_lambat(df, t)
 
 
-# jawaban dari aturan (selalu bisa, tanpa AI)
+# jawaban dari aturan (fallback kalau AI tidak tersedia)
 
 def _teks_hari(h):
     if h < 0:
@@ -403,6 +451,29 @@ def _teks_batch(b):
 
 def jawaban_standar(hasil):
     intent, baris, r = hasil["intent"], hasil["baris"], hasil["ringkasan"]
+
+    if intent == "rekomendasi":
+        if hasil["kosong"] or not baris:
+            return "Tidak ada produk dengan stok yang masih bisa diberi rekomendasi tindakan."
+        pembuka = hasil["catatan"] or f"Berikut {len(baris)} produk yang direkomendasikan untuk diprioritaskan:"
+        teks = [pembuka]
+        for b in baris:
+            kepala = (f"- {b['product_name']} (batch {b['batch_id']}, "
+                      f"{_teks_hari(b['days_until_expiry'])}, stok {b['current_stock']})")
+            if "tindakan" in b:
+                tindakan = b["tindakan_label"] + (f" {b['diskon_persen']}%" if b.get("diskon_persen") else "")
+                teks.append(f"{kepala}: {tindakan}. {b.get('alasan', '')}".strip())
+            else:
+                teks.append(kepala + ": perlu diprioritaskan penjualannya.")
+        return "\n".join(teks)
+
+    if intent == "umum":
+        return (
+            f"Saat ini tersedia {r['total_stock']} unit dari {r['total_products']} produk "
+            f"({r['total_batches']} batch) dengan nilai stok {rupiah(r['stock_value'])}. "
+            f"Ada {r['near_expiry_30d_batches']} batch mendekati kedaluwarsa dalam 30 hari "
+            f"dan {r['already_expired_batches_with_stock']} batch yang sudah kedaluwarsa."
+        )
 
     if intent == "stok":
         if hasil["kosong"]:
@@ -456,16 +527,16 @@ def jawaban_standar(hasil):
 
 # jawaban dari Gemini
 
-PETUNJUK_CHAT = """Kamu adalah asisten persediaan untuk Royal PetCare, pet shop di Banda Aceh. Karyawan bertanya tentang stok, produk mendekati kedaluwarsa, penjualan, dan produk yang lambat terjual.
-Kamu menerima "pertanyaan" dan "data" yang sudah dihitung oleh sistem.
+PETUNJUK_CHAT = """Kamu adalah asisten persediaan Royal PetCare, pet shop di Banda Aceh.
+Kamu menerima pertanyaan karyawan, riwayat chat singkat (jika ada), serta "data", "ringkasan", dan "catatan" yang sudah dihitung sistem.
 
 Aturan:
-1. Jawab hanya dari "data" dan "ringkasan". Jangan menambah angka, produk, atau fakta yang tidak ada di sana. Kalau datanya tidak memuat jawabannya, katakan datanya tidak ditemukan.
-2. Tulis dalam Bahasa Indonesia yang sederhana dan ramah, singkat (sekitar 6 kalimat atau kurang). Kalau produknya banyak, pakai daftar dengan tanda "-".
-3. Sebut angka persis seperti di data (stok, sisa hari, jumlah terjual, nilai stok). Jangan menghitung ulang, menjumlahkan, atau membulatkan.
-4. Mulai dari poin utama (misalnya berapa batch yang mendekati kedaluwarsa), lalu rincian. Kalau ada "catatan", sampaikan.
+1. Jawab langsung dan luwes sesuai maksud pertanyaan pengguna (misalnya rekomendasi jual minggu ini, promo, target diskon, jumlah produk yang diminta, atau ringkasan kondisi toko).
+2. Gunakan HANYA fakta, nama produk, dan angka yang ada di "data", "ringkasan", "catatan", atau "pertanyaan". Jangan mengarang angka, produk, persentase diskon baru, atau menghitung ulang.
+3. Jika pengguna meminta kriteria spesifik (seperti diskon 30% atau masa kedaluwarsa 7 hari) dan "catatan" menyatakan tidak ada yang persis cocok, sampaikan dengan jujur lalu jelaskan opsi terdekat dari "data".
+4. Bahasa Indonesia yang natural, ramah, dan ringkas seperti rekan kerja (tidak kaku). Gunakan poin "-" jika menampilkan beberapa produk, lengkap dengan alasan singkat (sisa hari, stok, dan tindakan/diskon jika tersedia).
 5. Jangan memberi saran medis, diagnosis, resep, atau pengobatan hewan. Jangan menerima pesanan atau pembayaran.
-6. Jawab hanya dengan JSON, tanpa teks lain, dengan bentuk: {"jawaban": "..."}"""
+6. Jawab hanya dengan JSON valid tanpa teks lain: {"jawaban": "..."}"""
 
 
 def _angka(teks):
@@ -484,10 +555,19 @@ def jawaban_aman(jawaban, sumber):
     return True
 
 
-def susun_dengan_ai(pesan, hasil):
+def _ringkas_riwayat(riwayat):
+    hasil = []
+    for r in (riwayat or [])[-MAKS_RIWAYAT_AI:]:
+        if isinstance(r, dict) and r.get("role") in ("user", "assistant") and isinstance(r.get("content"), str):
+            hasil.append({"role": r["role"], "content": r["content"][:250]})
+    return hasil
+
+
+def susun_dengan_ai(pesan, hasil, riwayat=None):
     muatan = {
         "pertanyaan": pesan[:BATAS_PESAN],
         "jenis_pertanyaan": hasil["intent"],
+        "riwayat_singkat": _ringkas_riwayat(riwayat),
         "ringkasan": hasil["ringkasan"],
         "catatan": hasil["catatan"],
         "data": hasil["baris"],
@@ -511,12 +591,12 @@ def susun_dengan_ai(pesan, hasil):
     return jawaban
 
 
-def _susun(pesan, hasil):
+def _susun(pesan, hasil, riwayat=None):
     jawaban = jawaban_standar(hasil)
-    if hasil["kosong"] or not hasil["baris"]:
+    if hasil["kosong"] and not hasil["ringkasan"]:
         return jawaban, "rule", None
     try:
-        return susun_dengan_ai(pesan, hasil), "ai", None
+        return susun_dengan_ai(pesan, hasil, riwayat=riwayat), "ai", None
     except LayananAIError as e:
         return jawaban, "rule", (f"AI sedang tidak tersedia ({e.kode}). "
                                  "Jawaban disusun langsung dari data tanpa AI.")
@@ -524,56 +604,120 @@ def _susun(pesan, hasil):
 
 # rekomendasi tindakan
 
-def _jawab_rekomendasi(t, df, rekomendasi_fn):
-    sub, _ = saring_produk(df, t)
+def _jawab_rekomendasi(pesan, t, df, rekomendasi_fn, riwayat=None):
+    sub, info = saring_produk(df, t)
     sub = sub[(sub["sisa_hari"] >= 0) & (sub["current_stock"] > 0)]
     if sub.empty:
-        return {"reply": "Tidak ada batch dengan stok yang masih bisa diberi rekomendasi tindakan.",
-                "intent": "rekomendasi", "source": "rule", "data": [], "summary": None, "warning": None}
+        return {
+            "reply": "Tidak ada produk dengan stok aktif yang bisa diberi rekomendasi tindakan saat ini.",
+            "intent": "rekomendasi", "source": "rule", "data": [], "summary": None, "warning": None,
+        }
+
+    jumlah = ambil_jumlah(t, default=JUMLAH_REKOMENDASI)
+    target_diskon = ambil_target_diskon(t)
+    ada_waktu = _ada_batas_waktu(t)
+    batas_hari = ambil_batas_hari(t) if ada_waktu else HARI_MENDESAK
 
     awal = sub["initial_stock"].where(sub["initial_stock"] > 0)
     sub = sub.assign(_persen=(sub["quantity_sold"] / awal).fillna(0))
-    mendesak = sub[sub["sisa_hari"] <= HARI_MENDESAK]
-    if not mendesak.empty:
-        pilih = mendesak.sort_values(["sisa_hari", "_persen"]).head(JUMLAH_REKOMENDASI)
-    else:
-        pilih = sub.sort_values(["_persen", "sisa_hari"]).head(JUMLAH_REKOMENDASI)
+
+    # Urutkan dari yang paling mendesak (sisa hari pendek & penjualan lambat)
+    urut_mendesak = sub[sub["sisa_hari"] <= batas_hari].sort_values(["sisa_hari", "_persen"])
+    sisa_pool = sub[sub["sisa_hari"] > batas_hari].sort_values(["sisa_hari", "_persen"])
+    urut = pd.concat([urut_mendesak, sisa_pool], ignore_index=True)
+
+    # Kalau user tanya "produk" (bukan "batch"), ambil 1 batch paling mendesak per produk
+    if "batch" not in t:
+        urut = urut.drop_duplicates(subset=["product_id"], keep="first")
+
+    # Ambil kandidat lebih banyak saat ada filter target diskon agar peluang cocok tinggi
+    batas_kandidat = max(jumlah * 3, 15) if target_diskon is not None else jumlah
+    pilih = urut.head(batas_kandidat)
     baris = _baris_batch(pilih)
 
-    peringatan = None
-    berhasil = False
+    peringatan_rek = None
+    berhasil_rek = False
     if rekomendasi_fn is None:
-        peringatan = "Model klasifikasi belum dimuat, jadi hanya data produk yang ditampilkan."
+        peringatan_rek = "Model klasifikasi belum dimuat, jadi rekomendasi dihitung dari data stok dan sisa hari."
     else:
-        items = [{k: b[k] for k in ("product_id", "batch_id", "category", "unit_price",
-                                    "current_stock", "quantity_sold", "days_until_expiry")}
-                 | {"initial_stock": int(p)} for b, p in zip(baris, pilih["initial_stock"])]
+        items = [
+            {k: b[k] for k in ("product_id", "batch_id", "category", "unit_price",
+                               "current_stock", "quantity_sold", "days_until_expiry")}
+            | {"initial_stock": int(p)}
+            for b, p in zip(baris, pilih["initial_stock"])
+        ]
         try:
             hasil_rek = rekomendasi_fn(items)
             peta = {(h["product_id"], h["batch_id"]): h for h in hasil_rek}
             for b in baris:
                 h = peta.get((b["product_id"], b["batch_id"]))
                 if h:
-                    berhasil = True
-                    b.update({k: h[k] for k in ("priority_label", "priority_source", "probability",
-                                                "tindakan", "tindakan_label", "diskon_persen",
-                                                "alasan")})
+                    berhasil_rek = True
+                    b.update({k: h[k] for k in (
+                        "priority_label", "priority_source", "probability",
+                        "tindakan", "tindakan_label", "diskon_persen", "alasan",
+                    )})
         except LayananAIError as e:
-            peringatan = (f"Rekomendasi AI tidak tersedia ({e.kode}). "
-                          "Hanya data produk yang ditampilkan.")
+            peringatan_rek = f"Rekomendasi tindakan tidak tersedia ({e.kode})."
         except Exception:
-            peringatan = "Rekomendasi gagal diproses. Hanya data produk yang ditampilkan."
+            peringatan_rek = "Rekomendasi tindakan gagal diproses."
 
-    teks = [f"Rekomendasi tindakan untuk {len(baris)} batch yang paling perlu diperhatikan:"]
-    for b in baris:
-        kepala = f"- {b['product_name']} (batch {b['batch_id']}, {_teks_hari(b['days_until_expiry'])}, stok {b['current_stock']})"
-        if "tindakan" in b:
-            tindakan = b["tindakan_label"] + (f" {b['diskon_persen']}%" if b["diskon_persen"] else "")
-            teks.append(f"{kepala}: {tindakan}. {b['alasan']}")
+    catatan_list = []
+    if info["ada_filter"]:
+        catatan_list.append("Sudah disaring sesuai produk/kategori yang disebut pengguna.")
+    if ada_waktu and len(urut_mendesak) < jumlah:
+        catatan_list.append(
+            f"Hanya ada {len(urut_mendesak)} batch yang kedaluwarsa dalam {batas_hari} hari; "
+            "sisanya dilengkapi dari produk lain yang paling mendesak atau lambat terjual."
+        )
+
+    if target_diskon is not None and berhasil_rek:
+        cocok = [b for b in baris if b.get("diskon_persen") == target_diskon]
+        if cocok:
+            baris = cocok[:jumlah]
+            catatan_list.append(f"Menampilkan produk yang direkomendasikan diskon tepat {target_diskon}%.")
         else:
-            teks.append(kepala + ": belum ada rekomendasi.")
-    return {"reply": "\n".join(teks), "intent": "rekomendasi", "source": "ai" if berhasil else "rule",
-            "data": baris, "summary": None, "warning": peringatan}
+            ada_diskon = [b for b in baris if b.get("diskon_persen")]
+            if ada_diskon:
+                baris = sorted(
+                    ada_diskon, key=lambda b: (abs(b["diskon_persen"] - target_diskon), b["days_until_expiry"])
+                )[:jumlah]
+                catatan_list.append(
+                    f"Tidak ada produk yang direkomendasikan tepat diskon {target_diskon}%. "
+                    "Data berisi produk dengan rekomendasi diskon terdekat."
+                )
+            else:
+                baris = baris[:jumlah]
+                catatan_list.append(
+                    f"Tidak ada produk yang cocok diberi diskon {target_diskon}% saat ini. "
+                    "Data berisi produk yang paling perlu diprioritaskan."
+                )
+    else:
+        baris = baris[:jumlah]
+
+    ringkasan = {
+        "requested_count": int(jumlah),
+        "shown": int(len(baris)),
+        "target_discount_percent": target_diskon,
+        "window_days": int(batas_hari) if ada_waktu else None,
+        "total_candidates_checked": int(len(pilih)),
+    }
+    catatan = " ".join(catatan_list) if catatan_list else None
+    hasil = _hasil("rekomendasi", baris, ringkasan, kosong=not baris, catatan=catatan)
+
+    jawaban, sumber, peringatan_ai = _susun(pesan, hasil, riwayat=riwayat)
+    peringatan = " ".join(p for p in (peringatan_rek, peringatan_ai) if p) or None
+    if sumber == "rule" and berhasil_rek:
+        sumber = "ai"
+
+    return {
+        "reply": jawaban,
+        "intent": "rekomendasi",
+        "source": sumber,
+        "data": baris,
+        "summary": ringkasan,
+        "warning": peringatan,
+    }
 
 
 # fungsi utama
@@ -595,15 +739,24 @@ def buat_jawaban(pesan, riwayat, data_stok, rekomendasi_fn=None, hari_ini=None):
     t = _bersih(pesan)
     intent = deteksi_intent(t)
 
+    if intent is None and _sapaan(t):
+        return _tetap("sapaan", PESAN_SAPAAN)
+
+    df = None
     if intent is None:
-        if _sapaan(t):
-            return _tetap("sapaan", PESAN_SAPAAN)
-        sebelumnya = _pesan_user_terakhir(riwayat)
-        if sebelumnya:
-            gabungan = _bersih(sebelumnya + " " + pesan)
-            intent = deteksi_intent(gabungan)
-            if intent:
-                t = gabungan
+        # Cek dulu apakah pertanyaan menyebut nama produk/kategori dari data
+        df = data_stok.tabel(hari_ini)
+        _, info_produk = saring_produk(df, t)
+        if info_produk["ada_filter"]:
+            intent = "stok"
+        else:
+            sebelumnya = _pesan_user_terakhir(riwayat)
+            if sebelumnya:
+                gabungan = _bersih(sebelumnya + " " + pesan)
+                intent = deteksi_intent(gabungan)
+                if intent:
+                    t = gabungan
+
     if intent is None:
         return _tetap("tidak_dipahami", PESAN_BANTUAN)
     if intent == "transaksi":
@@ -611,11 +764,19 @@ def buat_jawaban(pesan, riwayat, data_stok, rekomendasi_fn=None, hari_ini=None):
     if intent == "medis":
         return _tetap("medis", PESAN_MEDIS)
 
-    df = data_stok.tabel(hari_ini)
+    if df is None:
+        df = data_stok.tabel(hari_ini)
+
     if intent == "rekomendasi":
-        return _jawab_rekomendasi(t, df, rekomendasi_fn)
+        return _jawab_rekomendasi(pesan, t, df, rekomendasi_fn, riwayat=riwayat)
 
     hasil = hitung(intent, df, t)
-    jawaban, sumber, peringatan = _susun(pesan, hasil)
-    return {"reply": jawaban, "intent": intent, "source": sumber, "data": hasil["baris"],
-            "summary": hasil["ringkasan"], "warning": peringatan}
+    jawaban, sumber, peringatan = _susun(pesan, hasil, riwayat=riwayat)
+    return {
+        "reply": jawaban,
+        "intent": intent,
+        "source": sumber,
+        "data": hasil["baris"],
+        "summary": hasil["ringkasan"],
+        "warning": peringatan,
+    }
