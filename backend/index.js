@@ -1,20 +1,18 @@
-
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const pool = require('./db');
-require('dotenv').config();
-
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Middleware
+// MIDDLEWARE
 app.use(cors({
   origin: 'http://localhost:5173',
 }));
 
 app.use(express.json());
 
-// Route utama
+// ROUTE UTAMA
 app.get('/', (req, res) => {
   res.json({
     message: 'Backend Royal PetCare berhasil dijalankan!',
@@ -22,7 +20,7 @@ app.get('/', (req, res) => {
   });
 });
 
-// Cek koneksi database
+// CEK KONEKSI DATABASE
 app.get('/api/db-check', async (req, res) => {
   try {
     const result = await pool.query('SELECT NOW()');
@@ -42,25 +40,29 @@ app.get('/api/db-check', async (req, res) => {
   }
 });
 
-// Route autentikasi
+// ROUTE AUTENTIKASI
 app.use('/api/auth', require('./routes/auth'));
 
-// Route data karyawan
+// ROUTE KARYAWAN
 app.use('/api/karyawan', require('./routes/karyawan'));
 
-// Route data supplier
+// ROUTE SUPPLIER
 app.use('/api/suppliers', require('./routes/suppliers'));
 
-// Route barang masuk
+// ROUTE BARANG MASUK
 app.use('/api/barangmasuk', require('./routes/barangmasuk'));
 
-// Route penjualan
+// ROUTE PENJUALAN
 app.use('/api/penjualan', require('./routes/penjualan'));
 
-// Route prediksi AI
+
+// ROUTE PREDIKSI AI
 app.use('/api/prediksi', require('./routes/prediksi'));
 
-// Menjalankan server
+// ROUTE CHAT AI
+app.use('/api/chat', require('./routes/chat'));
+
+// MENJALANKAN SERVER
 app.listen(PORT, () => {
   console.log(`Server berjalan di http://localhost:${PORT}`);
 });
