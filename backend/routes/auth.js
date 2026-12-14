@@ -1,15 +1,108 @@
-
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const Joi = require('joi');
 const pool = require('../db');
 
 const router = express.Router();
 
+// VALIDASI JOI
+
+const registerSchema = Joi.object({
+  name: Joi.string()
+    .trim()
+    .min(2)
+    .max(100)
+    .required()
+    .messages({
+      'string.empty': 'Nama wajib diisi.',
+      'string.min': 'Nama minimal 2 karakter.',
+      'string.max': 'Nama maksimal 100 karakter.',
+      'any.required': 'Nama wajib diisi.',
+    }),
+
+  username: Joi.string()
+    .trim()
+    .min(3)
+    .max(50)
+    .allow('')
+    .optional()
+    .messages({
+      'string.min': 'Username minimal 3 karakter.',
+      'string.max': 'Username maksimal 50 karakter.',
+    }),
+
+  email: Joi.string()
+    .trim()
+    .lowercase()
+    .email()
+    .max(100)
+    .required()
+    .messages({
+      'string.empty': 'Email wajib diisi.',
+      'string.email': 'Format email tidak valid.',
+      'string.max': 'Email maksimal 100 karakter.',
+      'any.required': 'Email wajib diisi.',
+    }),
+
+  password: Joi.string()
+    .min(8)
+    .max(100)
+    .required()
+    .messages({
+      'string.empty': 'Password wajib diisi.',
+      'string.min': 'Password minimal 8 karakter.',
+      'string.max': 'Password maksimal 100 karakter.',
+      'any.required': 'Password wajib diisi.',
+    }),
+}).unknown(false);
+
+const loginSchema = Joi.object({
+  email: Joi.string()
+    .trim()
+    .allow('')
+    .optional(),
+
+  username: Joi.string()
+    .trim()
+    .allow('')
+    .optional(),
+
+  password: Joi.string()
+    .min(1)
+    .max(100)
+    .required()
+    .messages({
+      'string.empty': 'Password wajib diisi.',
+      'string.max': 'Password maksimal 100 karakter.',
+      'any.required': 'Password wajib diisi.',
+    }),
+})
+  .or('email', 'username')
+  .custom((value, helpers) => {
+    if (!(value.email || value.username)) {
+      return helpers.error('any.identifier');
+    }
+
+    return value;
+  })
+  .unknown(false)
+  .messages({
+    'any.identifier': 'Email/username wajib diisi.',
+    'object.missing': 'Email/username dan password wajib diisi.',
+    'object.unknown': 'Terdapat field yang tidak diperbolehkan.',
+  });
+
+// FORMAT ROLE
+
 function formatRole(role) {
   return role === 'admin' ? 'admin' : 'karyawan';
 }
+
+
+// VERIFIKASI PASSWORD
+
 
 async function verifyPassword(plainPassword, storedHash) {
   if (!storedHash) return false;
@@ -24,6 +117,7 @@ async function verifyPassword(plainPassword, storedHash) {
 
   if (storedHash.includes(':')) {
     const [salt, key] = storedHash.split(':');
+
     const derivedKey = crypto
       .scryptSync(plainPassword, salt, 64)
       .toString('hex');
@@ -35,51 +129,34 @@ async function verifyPassword(plainPassword, storedHash) {
 }
 
 // REGISTRASI
+// POST /api/auth/register
+
 router.post('/register', async (req, res) => {
   try {
-    const { name, username, email, password } = req.body;
+    const { error, value } = registerSchema.validate(req.body, {
+      abortEarly: false,
+      convert: true,
+    });
 
-    if (!name || !email || !password) {
+    if (error) {
       return res.status(400).json({
-        message: 'Nama, email, dan password wajib diisi.',
+        message: error.details.map((item) => item.message).join(' '),
       });
     }
 
-    if (
-      typeof name !== 'string' ||
-      typeof email !== 'string' ||
-      typeof password !== 'string' ||
-      (username !== undefined && typeof username !== 'string')
-    ) {
-      return res.status(400).json({
-        message: 'Format data tidak valid.',
-      });
-    }
+    const { name, username, email, password } = value;
 
     const normalizedName = name.trim();
     const normalizedEmail = email.trim().toLowerCase();
+
     const normalizedUsername =
       username && username.trim()
         ? username.trim()
         : normalizedEmail.split('@')[0];
 
-    if (!normalizedName || !normalizedUsername) {
+    if (normalizedUsername.length < 3) {
       return res.status(400).json({
-        message: 'Nama dan username tidak boleh kosong.',
-      });
-    }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailRegex.test(normalizedEmail)) {
-      return res.status(400).json({
-        message: 'Format email tidak valid.',
-      });
-    }
-
-    if (password.length < 8) {
-      return res.status(400).json({
-        message: 'Password minimal 8 karakter.',
+        message: 'Username minimal 3 karakter.',
       });
     }
 
@@ -164,25 +241,26 @@ router.post('/register', async (req, res) => {
 });
 
 // LOGIN
+// POST /api/auth/login
+
 router.post('/login', async (req, res) => {
   try {
-    const { email, username, password } = req.body;
+    const { error, value } = loginSchema.validate(req.body, {
+      abortEarly: false,
+      convert: true,
+    });
+
+    if (error) {
+      return res.status(400).json({
+        message: error.details.map((item) => item.message).join(' '),
+      });
+    }
+
+    const { email, username, password } = value;
 
     const identifier = String(email || username || '')
       .trim()
       .toLowerCase();
-
-    if (!identifier || !password) {
-      return res.status(400).json({
-        message: 'Email/username dan password wajib diisi.',
-      });
-    }
-
-    if (typeof password !== 'string') {
-      return res.status(400).json({
-        message: 'Format password tidak valid.',
-      });
-    }
 
     const result = await pool.query(
       `SELECT id, name, username, email,

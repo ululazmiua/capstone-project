@@ -1,11 +1,10 @@
-
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const Joi = require('joi');
 const pool = require('../db');
-
 const router = express.Router();
-
 const allowedRoles = ['admin', 'employee'];
+
 const allowedStatuses = [
   'pending',
   'approved',
@@ -14,6 +13,118 @@ const allowedStatuses = [
   'rejected',
 ];
 
+// VALIDASI JOI
+const idSchema = Joi.object({
+  id: Joi.number()
+    .integer()
+    .positive()
+    .required()
+    .messages({
+      'number.base': 'ID karyawan harus berupa angka.',
+      'number.integer': 'ID karyawan harus bilangan bulat.',
+      'number.positive': 'ID karyawan harus lebih dari 0.',
+      'any.required': 'ID karyawan wajib diisi.',
+    }),
+});
+
+const tambahKaryawanSchema = Joi.object({
+  name: Joi.string().trim().min(2).max(100),
+  full_name: Joi.string().trim().min(2).max(100),
+
+  username: Joi.string()
+    .trim()
+    .min(3)
+    .max(50)
+    .required(),
+
+  email: Joi.string()
+    .trim()
+    .email()
+    .max(100)
+    .required(),
+
+  password: Joi.string()
+    .min(8)
+    .max(100)
+    .required(),
+
+  role: Joi.string()
+    .valid(...allowedRoles)
+    .default('employee'),
+
+  status: Joi.string()
+    .valid(...allowedStatuses)
+    .default('active'),
+})
+.or('name', 'full_name')
+.unknown(false)
+.messages({
+  'string.empty': 'Data tidak boleh kosong.',
+  'string.min': 'Nama minimal 2 karakter, username minimal 3 karakter, dan password minimal 8 karakter.',
+  'string.max': 'Data melebihi batas karakter.',
+  'string.email': 'Format email tidak valid.',
+  'any.required': 'Username, email, dan password wajib diisi.',
+  'any.only': 'Role atau status yang dipilih tidak valid.',
+  'object.missing': 'Nama karyawan wajib diisi.',
+  'object.unknown': 'Terdapat field yang tidak diperbolehkan.',
+});
+
+const editKaryawanSchema = Joi.object({
+  name: Joi.string().trim().min(2).max(100),
+  full_name: Joi.string().trim().min(2).max(100),
+
+  username: Joi.string()
+    .trim()
+    .min(3)
+    .max(50),
+
+  email: Joi.string()
+    .trim()
+    .email()
+    .max(100),
+
+  password: Joi.string()
+    .min(8)
+    .max(100)
+    .allow(''),
+
+  role: Joi.string()
+    .valid(...allowedRoles),
+
+  status: Joi.string()
+    .valid(...allowedStatuses),
+})
+.min(1)
+.unknown(false)
+.messages({
+  'string.empty': 'Data tidak boleh kosong.',
+  'string.min': 'Nama minimal 2 karakter, username minimal 3 karakter, dan password minimal 8 karakter.',
+  'string.max': 'Data melebihi batas karakter.',
+  'string.email': 'Format email tidak valid.',
+  'any.only': 'Role atau status yang dipilih tidak valid.',
+  'object.min': 'Minimal satu data harus diisi untuk diperbarui.',
+  'object.unknown': 'Terdapat field yang tidak diperbolehkan.',
+});
+
+// MIDDLEWARE VALIDASI ID
+function validateId(req, res, next) {
+  const { error, value } = idSchema.validate(req.params, {
+    abortEarly: false,
+    convert: true,
+  });
+
+  if (error) {
+    return res.status(400).json({
+      message: 'ID karyawan tidak valid.',
+      errors: error.details.map(item => item.message),
+    });
+  }
+
+  req.params.id = String(value.id);
+  next();
+}
+
+// FORMAT DATA KARYAWAN
 function formatAccount(row) {
   return {
     id: row.id,
@@ -32,7 +143,7 @@ function formatAccount(row) {
   };
 }
 
-// GET SEMUA AKUN
+// GET SEMUA KARYAWAN
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(`
@@ -42,17 +153,19 @@ router.get('/', async (req, res) => {
       ORDER BY id DESC
     `);
 
-    res.json(result.rows.map(formatAccount));
+    return res.json(result.rows.map(formatAccount));
+
   } catch (error) {
-    console.error('Get accounts error:', error.message);
-    res.status(500).json({
-      message: 'Gagal mengambil data akun.',
+    console.error('Get karyawan error:', error.message);
+
+    return res.status(500).json({
+      message: 'Gagal mengambil data karyawan.',
     });
   }
 });
 
-// GET AKUN BERDASARKAN ID
-router.get('/:id', async (req, res) => {
+// GET KARYAWAN BERDASARKAN ID
+router.get('/:id', validateId, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT id, name, username, email, role, status, created_at
@@ -63,59 +176,45 @@ router.get('/:id', async (req, res) => {
 
     if (result.rows.length === 0) {
       return res.status(404).json({
-        message: 'Akun tidak ditemukan.',
+        message: 'Karyawan tidak ditemukan.',
       });
     }
 
-    res.json(formatAccount(result.rows[0]));
+    return res.json(formatAccount(result.rows[0]));
+
   } catch (error) {
-    console.error('Get account error:', error.message);
-    res.status(500).json({
-      message: 'Gagal mengambil data akun.',
+    console.error('Get karyawan error:', error.message);
+
+    return res.status(500).json({
+      message: 'Gagal mengambil data karyawan.',
     });
   }
 });
 
-// TAMBAH AKUN
+// TAMBAH KARYAWAN
 router.post('/', async (req, res) => {
+
+  // VALIDASI JOI
+  const { error, value } = tambahKaryawanSchema.validate(req.body, {
+    abortEarly: false,
+    convert: true,
+  });
+
+  if (error) {
+    return res.status(400).json({
+      message: 'Data karyawan tidak valid.',
+      errors: error.details.map(item => item.message),
+    });
+  }
+
   try {
-    const {
-      name,
-      full_name,
-      username,
-      email,
-      password,
-      role,
-      status,
-    } = req.body;
+    const cleanName = (value.full_name || value.name).trim();
+    const cleanUsername = value.username;
+    const cleanEmail = value.email.toLowerCase();
+    const cleanPassword = value.password;
 
-    const cleanName = String(full_name || name || '').trim();
-    const cleanUsername = String(username || '').trim();
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanPassword = String(password || '');
-
-    const newRole = allowedRoles.includes(role) ? role : 'employee';
-    const newStatus = allowedStatuses.includes(status) ? status : 'active';
-
-    if (!cleanName || !cleanUsername || !cleanEmail || !cleanPassword) {
-      return res.status(400).json({
-        message: 'Nama, username, email, dan password wajib diisi.',
-      });
-    }
-
-    if (cleanPassword.length < 8) {
-      return res.status(400).json({
-        message: 'Password minimal 8 karakter.',
-      });
-    }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailRegex.test(cleanEmail)) {
-      return res.status(400).json({
-        message: 'Format email tidak valid.',
-      });
-    }
+    const newRole = value.role;
+    const newStatus = value.status;
 
     const result = await pool.query(`
       INSERT INTO karyawan
@@ -131,9 +230,10 @@ router.post('/', async (req, res) => {
       newStatus,
     ]);
 
-    res.status(201).json(formatAccount(result.rows[0]));
+    return res.status(201).json(formatAccount(result.rows[0]));
+
   } catch (error) {
-    console.error('Create account error:', error.message);
+    console.error('Create karyawan error:', error.message);
 
     if (error.code === '23505') {
       return res.status(409).json({
@@ -141,25 +241,30 @@ router.post('/', async (req, res) => {
       });
     }
 
-    res.status(500).json({
-      message: 'Gagal menambahkan akun.',
+    return res.status(500).json({
+      message: 'Gagal menambahkan karyawan.',
     });
   }
 });
 
-// EDIT AKUN
-router.patch('/:id', async (req, res) => {
-  try {
-    const {
-      name,
-      full_name,
-      username,
-      email,
-      role,
-      status,
-      password,
-    } = req.body;
+// EDIT KARYAWAN
 
+router.patch('/:id', validateId, async (req, res) => {
+
+  // VALIDASI JOI
+  const { error, value } = editKaryawanSchema.validate(req.body, {
+    abortEarly: false,
+    convert: true,
+  });
+
+  if (error) {
+    return res.status(400).json({
+      message: 'Data karyawan tidak valid.',
+      errors: error.details.map(item => item.message),
+    });
+  }
+
+  try {
     const existing = await pool.query(`
       SELECT id, name, username, email, role, status
       FROM karyawan
@@ -168,39 +273,41 @@ router.patch('/:id', async (req, res) => {
 
     if (existing.rows.length === 0) {
       return res.status(404).json({
-        message: 'Akun tidak ditemukan.',
+        message: 'Karyawan tidak ditemukan.',
       });
     }
 
     const account = existing.rows[0];
 
-    const newName = String(full_name || name || account.name).trim();
-    const newUsername = String(username || account.username).trim();
-    const newEmail = String(email || account.email).trim().toLowerCase();
+    const newName = (
+      value.full_name !== undefined
+        ? value.full_name
+        : value.name !== undefined
+          ? value.name
+          : account.name
+    ).trim();
 
-    const newRole = allowedRoles.includes(role) ? role : account.role;
-    const newStatus = allowedStatuses.includes(status) ? status : account.status;
-    const newPassword = String(password || '');
+    const newUsername = (
+      value.username !== undefined
+        ? value.username
+        : account.username
+    ).trim();
 
-    if (!newName || !newUsername || !newEmail) {
-      return res.status(400).json({
-        message: 'Nama, username, dan email wajib diisi.',
-      });
-    }
+    const newEmail = (
+      value.email !== undefined
+        ? value.email.toLowerCase()
+        : account.email
+    ).trim();
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const newRole = value.role !== undefined
+      ? value.role
+      : account.role;
 
-    if (!emailRegex.test(newEmail)) {
-      return res.status(400).json({
-        message: 'Format email tidak valid.',
-      });
-    }
+    const newStatus = value.status !== undefined
+      ? value.status
+      : account.status;
 
-    if (newPassword && newPassword.length < 8) {
-      return res.status(400).json({
-        message: 'Password minimal 8 karakter.',
-      });
-    }
+    const newPassword = value.password || '';
 
     const passwordHash = newPassword
       ? await bcrypt.hash(newPassword, 10)
@@ -227,9 +334,10 @@ router.patch('/:id', async (req, res) => {
       account.id,
     ]);
 
-    res.json(formatAccount(result.rows[0]));
+    return res.json(formatAccount(result.rows[0]));
+
   } catch (error) {
-    console.error('Update account error:', error.message);
+    console.error('Update karyawan error:', error.message);
 
     if (error.code === '23505') {
       return res.status(409).json({
@@ -237,14 +345,16 @@ router.patch('/:id', async (req, res) => {
       });
     }
 
-    res.status(500).json({
-      message: 'Gagal memperbarui akun.',
+    return res.status(500).json({
+      message: 'Gagal memperbarui data karyawan.',
     });
   }
 });
 
-// HAPUS AKUN
-router.delete('/:id', async (req, res) => {
+
+// HAPUS KARYAWAN
+
+router.delete('/:id', validateId, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT id, role
@@ -254,12 +364,13 @@ router.delete('/:id', async (req, res) => {
 
     if (result.rows.length === 0) {
       return res.status(404).json({
-        message: 'Akun tidak ditemukan.',
+        message: 'Karyawan tidak ditemukan.',
       });
     }
 
     const account = result.rows[0];
 
+    // ADMIN TERAKHIR TIDAK BOLEH DIHAPUS
     if (account.role === 'admin') {
       const adminCount = await pool.query(`
         SELECT COUNT(*)::INTEGER AS total
@@ -279,13 +390,15 @@ router.delete('/:id', async (req, res) => {
       [account.id]
     );
 
-    res.json({
-      message: 'Akun berhasil dihapus.',
+    return res.json({
+      message: 'Data karyawan berhasil dihapus.',
     });
+
   } catch (error) {
-    console.error('Delete account error:', error.message);
-    res.status(500).json({
-      message: 'Gagal menghapus akun.',
+    console.error('Delete karyawan error:', error.message);
+
+    return res.status(500).json({
+      message: 'Gagal menghapus data karyawan.',
     });
   }
 });

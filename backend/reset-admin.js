@@ -1,6 +1,4 @@
-
 require('dotenv').config();
-
 const readline = require('readline');
 const bcrypt = require('bcryptjs');
 const Joi = require('joi');

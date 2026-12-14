@@ -8,7 +8,7 @@ const RECOMMEND_URL = 'http://127.0.0.1:5001/api/v1/recommend';
 const PREDICT_URL = 'http://127.0.0.1:5001/api/v1/predict';
 
 const MODEL_NAME = 'Random Forest';
-const AI_TIMEOUT = 120000;
+const AI_TIMEOUT = 15000;
 const CHUNK_SIZE = 10;
 const MAX_RETRY = 1;
 
@@ -30,10 +30,7 @@ const ACTION_LABELS = {
   restock: 'Tambah stok (restock)'
 };
 
-// ======================================================
 // NORMALISASI KATEGORI
-// ======================================================
-
 function normalizeCategory(category) {
   const value = String(category || '').trim().toLowerCase();
 
@@ -52,10 +49,7 @@ function normalizeCategory(category) {
   return categoryMap[value] || null;
 }
 
-// ======================================================
 // REQUEST AI ENGINE
-// ======================================================
-
 async function requestEndpoint(url, items) {
   try {
     const response = await fetch(url, {
@@ -111,10 +105,7 @@ async function requestEndpoint(url, items) {
   }
 }
 
-// ======================================================
 // REQUEST RECOMMEND DENGAN RETRY
-// ======================================================
-
 async function requestRecommend(items) {
   let result;
 
@@ -139,10 +130,7 @@ async function requestRecommend(items) {
   return result;
 }
 
-// ======================================================
 // VALIDASI PREDIKSI
-// ======================================================
-
 function validatePredictions(results, items) {
   if (!Array.isArray(results) || results.length !== items.length) {
     return 'Jumlah hasil klasifikasi Random Forest tidak sesuai.';
@@ -180,10 +168,7 @@ function validatePredictions(results, items) {
   return null;
 }
 
-// ======================================================
 // VALIDASI REKOMENDASI
-// ======================================================
-
 function validateRecommendations(results, items) {
   if (!Array.isArray(results) || results.length !== items.length) {
     return 'Jumlah hasil rekomendasi tidak sesuai.';
@@ -309,10 +294,7 @@ function createFallbackRecommendation(prediction, item) {
   };
 }
 
-// ======================================================
 // AMBIL DATA BATCH DARI DATABASE
-// ======================================================
-
 async function getBatchById(batchId) {
   const result = await pool.query(`
     SELECT
@@ -338,10 +320,7 @@ async function getBatchById(batchId) {
   return result.rows[0] || null;
 }
 
-// ======================================================
 // FORMAT DATA BATCH UNTUK AI
-// ======================================================
-
 function formatBatch(batch) {
   const category = normalizeCategory(batch.category);
 
@@ -361,11 +340,8 @@ function formatBatch(batch) {
   };
 }
 
-// ======================================================
 // ENDPOINT GET PRIORITAS
 // RANDOM FOREST SAJA, TANPA GEMINI
-// ======================================================
-
 router.get('/prioritas', async (req, res) => {
   let client;
   let transactionStarted = false;
@@ -564,11 +540,9 @@ router.get('/prioritas', async (req, res) => {
   }
 });
 
-// ======================================================
+
 // ENDPOINT REKOMENDASI PER BATCH
 // GEMINI HANYA DIPANGGIL KETIKA TOMBOL DIKLIK
-// ======================================================
-
 router.post('/:batchId/rekomendasi', async (req, res) => {
   try {
     const batchId = req.params.batchId;
@@ -707,10 +681,8 @@ router.post('/:batchId/rekomendasi', async (req, res) => {
   }
 });
 
-// ======================================================
-// CHUNK ARRAY
-// ======================================================
 
+// CHUNK ARRAY
 function chunkArray(array, size) {
   const chunks = [];
 

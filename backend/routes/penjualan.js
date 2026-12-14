@@ -1,10 +1,14 @@
 
 const express = require('express');
+const Joi = require('joi');
 const pool = require('../db');
 
 const router = express.Router();
 
+// ======================================================
 // HELPER: VALIDASI FORMAT TANGGAL
+// ======================================================
+
 function isValidDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -18,8 +22,9 @@ function isValidDate(value) {
   );
 }
 
-
+// ======================================================
 // HELPER: TANGGAL HARI INI
+// ======================================================
 
 function getToday() {
   const now = new Date();
@@ -31,8 +36,103 @@ function getToday() {
   ].join('-');
 }
 
+// ======================================================
+// VALIDASI JOI
+// ======================================================
 
-// GET: Mengambil seluruh riwayat penjualan
+const penjualanSchema = Joi.object({
+  batch_id: Joi.number()
+    .integer()
+    .positive()
+    .required()
+    .messages({
+      'number.base': 'ID batch harus berupa angka.',
+      'number.integer': 'ID batch harus bilangan bulat.',
+      'number.positive': 'ID batch harus lebih dari 0.',
+      'any.required': 'ID batch wajib diisi.'
+    }),
+
+  quantity: Joi.number()
+    .integer()
+    .positive()
+    .required()
+    .messages({
+      'number.base': 'Jumlah penjualan harus berupa angka.',
+      'number.integer': 'Jumlah penjualan harus bilangan bulat.',
+      'number.positive': 'Jumlah penjualan harus lebih dari 0.',
+      'any.required': 'Jumlah penjualan wajib diisi.'
+    }),
+
+  sold_at: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .required()
+    .custom((value, helpers) => {
+      if (!isValidDate(value)) {
+        return helpers.error('date.invalid');
+      }
+
+      if (value > getToday()) {
+        return helpers.error('date.future');
+      }
+
+      return value;
+    })
+    .messages({
+      'string.empty': 'Tanggal penjualan wajib diisi.',
+      'any.required': 'Tanggal penjualan wajib diisi.',
+      'string.pattern.base': 'Format tanggal harus YYYY-MM-DD.',
+      'date.invalid': 'Tanggal penjualan tidak valid.',
+      'date.future': 'Tanggal penjualan tidak boleh lebih dari hari ini.'
+    })
+})
+.unknown(false);
+
+const ringkasanSchema = Joi.object({
+  from: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .custom((value, helpers) => {
+      if (!isValidDate(value)) {
+        return helpers.error('date.invalid');
+      }
+
+      return value;
+    })
+    .optional()
+    .messages({
+      'string.pattern.base': 'Format tanggal awal harus YYYY-MM-DD.',
+      'date.invalid': 'Tanggal awal ringkasan tidak valid.'
+    }),
+
+  to: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .custom((value, helpers) => {
+      if (!isValidDate(value)) {
+        return helpers.error('date.invalid');
+      }
+
+      return value;
+    })
+    .optional()
+    .messages({
+      'string.pattern.base': 'Format tanggal akhir harus YYYY-MM-DD.',
+      'date.invalid': 'Tanggal akhir ringkasan tidak valid.'
+    })
+})
+.custom((value, helpers) => {
+  if (value.from && value.to && value.from > value.to) {
+    return helpers.error('date.range');
+  }
+
+  return value;
+})
+.unknown(false)
+.messages({
+  'date.range': 'Tanggal awal tidak boleh melebihi tanggal akhir.'
+});
+
+// ======================================================
+// GET: MENGAMBIL SELURUH RIWAYAT PENJUALAN
+// ======================================================
 
 router.get('/', async (req, res) => {
   try {
@@ -71,59 +171,31 @@ router.get('/', async (req, res) => {
   }
 });
 
-
-// POST: Menyimpan transaksi penjualan
-// Sekaligus mengurangi stok batch
+// ======================================================
+// POST: MENYIMPAN TRANSAKSI PENJUALAN
+// SEKALIGUS MENGURANGI STOK BATCH
+// ======================================================
 
 router.post('/', async (req, res) => {
-  const { batch_id, quantity, sold_at } = req.body;
 
-  const batchId = Number(batch_id);
-  const qty = Number(quantity);
+  // VALIDASI JOI
+  const { error, value } = penjualanSchema.validate(req.body, {
+    abortEarly: false,
+    convert: true
+  });
 
-
-  // VALIDASI BATCH
-  if (!Number.isInteger(batchId) || batchId <= 0) {
+  if (error) {
     return res.status(400).json({
       success: false,
-      message: 'Batch tidak valid.'
+      message: 'Data penjualan tidak valid.',
+      errors: error.details.map(item => item.message)
     });
   }
 
-  
-  // VALIDASI JUMLAH
-  if (!Number.isInteger(qty) || qty <= 0) {
-    return res.status(400).json({
-      success: false,
-      message: 'Jumlah penjualan harus berupa bilangan bulat positif.'
-    });
-  }
-
-  // VALIDASI TANGGAL PENJUALAN
-  if (!sold_at) {
-    return res.status(400).json({
-      success: false,
-      message: 'Tanggal penjualan wajib diisi.'
-    });
-  }
-
-  const saleDate = String(sold_at).slice(0, 10);
-
-  if (!isValidDate(saleDate)) {
-    return res.status(400).json({
-      success: false,
-      message: 'Tanggal penjualan tidak valid.'
-    });
-  }
-
+  const batchId = value.batch_id;
+  const qty = value.quantity;
+  const saleDate = value.sold_at;
   const today = getToday();
-
-  if (saleDate > today) {
-    return res.status(400).json({
-      success: false,
-      message: 'Tanggal penjualan tidak boleh lebih dari hari ini.'
-    });
-  }
 
   let client;
 
@@ -132,9 +204,7 @@ router.post('/', async (req, res) => {
 
     await client.query('BEGIN');
 
-
     // MENGAMBIL DAN MENGUNCI DATA BATCH
-    // TANGGAL LANGSUNG DIFORMAT YYYY-MM-DD
     const batchResult = await client.query(`
       SELECT
         b.batch_id,
@@ -204,7 +274,6 @@ router.post('/', async (req, res) => {
       });
     }
 
-    
     // VALIDASI STOK
     if (!Number.isFinite(stock) || stock <= 0) {
       await client.query('ROLLBACK');
@@ -224,7 +293,6 @@ router.post('/', async (req, res) => {
       });
     }
 
-    
     // VALIDASI TANGGAL KEDALUWARSA
     const expiryDate = batch.expiry_date;
 
@@ -254,7 +322,6 @@ router.post('/', async (req, res) => {
         message: 'Batch sudah kedaluwarsa dan tidak dapat dijual.'
       });
     }
-
 
     // VALIDASI HARGA
     if (!Number.isFinite(price) || price < 0) {
@@ -334,31 +401,25 @@ router.post('/', async (req, res) => {
 });
 
 
-// GET: Ringkasan penjualan
+// GET: RINGKASAN PENJUALAN
 router.get('/summary', async (req, res) => {
   try {
-    const { from, to } = req.query;
 
-    if (from && !isValidDate(String(from))) {
+    // VALIDASI JOI
+    const { error, value } = ringkasanSchema.validate(req.query, {
+      abortEarly: false,
+      convert: false
+    });
+
+    if (error) {
       return res.status(400).json({
         success: false,
-        message: 'Tanggal awal ringkasan tidak valid.'
+        message: 'Parameter ringkasan tidak valid.',
+        errors: error.details.map(item => item.message)
       });
     }
 
-    if (to && !isValidDate(String(to))) {
-      return res.status(400).json({
-        success: false,
-        message: 'Tanggal akhir ringkasan tidak valid.'
-      });
-    }
-
-    if (from && to && String(from) > String(to)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Tanggal awal tidak boleh melebihi tanggal akhir.'
-      });
-    }
+    const { from, to } = value;
 
     const result = await pool.query(`
       SELECT
