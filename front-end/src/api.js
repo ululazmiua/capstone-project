@@ -266,7 +266,7 @@ export async function getBarangMasuk() {
       product_id: Number(item.product_id),
       supplier_id:
         item.supplier_id === null ||
-        item.supplier_id === undefined
+          item.supplier_id === undefined
           ? null
           : Number(item.supplier_id),
       initial_stock: Number(item.initial_stock || 0),
@@ -838,7 +838,6 @@ export async function createKaryawan(karyawan) {
       username,
       email,
       password,
-      phone: String(karyawan.phone || '').trim(),
       role:
         karyawan.role === 'admin'
           ? 'admin'
@@ -882,7 +881,6 @@ export async function updateKaryawan(
     name: fullName,
     username,
     email,
-    phone: String(karyawan.phone || '').trim(),
     role:
       karyawan.role === 'admin'
         ? 'admin'
