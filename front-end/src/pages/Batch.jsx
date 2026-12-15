@@ -112,11 +112,14 @@ function SaranPopover({ saran, onClose }) {
   )
 }
 
+const BATAS_STOK_MENIPIS = 30
+
 export default function Batch({ data = [] }) {
   const [q, setQ] = useState('')
   const [st, setSt] = useState('all')
   const [cat, setCat] = useState('all')
   const [ai, setAi] = useState('all')
+  const [low, setLow] = useState(false)
   const [limit, setLimit] = useState(30)
   const [saran, setSaran] = useState(null)
 
@@ -130,11 +133,30 @@ export default function Batch({ data = [] }) {
     [data]
   )
 
+  const lowStock = useMemo(() => {
+    const totals = new Map()
+    for (const b of data) {
+      if (b.status === 'KADALUARSA') continue
+      const key = b.product_id ?? b.product_name
+      totals.set(key, (totals.get(key) || 0) + Number(b.current_stock || 0))
+    }
+    return new Set(
+      [...totals].filter(([, total]) => total > 0 && total <= BATAS_STOK_MENIPIS).map(([key]) => key)
+    )
+  }, [data])
+
+  const isLow = useCallback(
+    (b) =>
+      b.status !== 'KADALUARSA' && Number(b.current_stock) > 0 && lowStock.has(b.product_id ?? b.product_name),
+    [lowStock]
+  )
+
   const rows = useMemo(
     () =>
       data
         .filter((b) => st === 'all' || b.status === st)
         .filter((b) => cat === 'all' || b.category === cat)
+        .filter((b) => !low || isLow(b))
         .filter((b) => {
           if (ai === 'all') return true
 
@@ -156,8 +178,23 @@ export default function Batch({ data = [] }) {
             Number(a.days_until_expiry ?? 0) -
             Number(b.days_until_expiry ?? 0)
         ),
-    [data, q, st, cat, ai, byBatch]
+    [data, q, st, cat, ai, low, isLow, byBatch]
   )
+
+  const showSaranKedaluwarsa = (event, batchId, result) => {
+    if (saran?.id === batchId) {
+      setSaran(null)
+      return
+    }
+
+    setSaran({
+      id: batchId,
+      loading: false,
+      action: result.tindakan_label,
+      reason: result.alasan || '',
+      rect: event.currentTarget.getBoundingClientRect(),
+    })
+  }
 
   const handleLihatSaran = async (event, batchId) => {
     if (saran?.id === batchId) {
@@ -260,6 +297,7 @@ export default function Batch({ data = [] }) {
 
         <select
           className={selectClass}
+          aria-label="Filter masa kedaluwarsa"
           value={st}
           onChange={(event) => {
             setSt(event.target.value)
@@ -275,6 +313,7 @@ export default function Batch({ data = [] }) {
 
         <select
           className={selectClass}
+          aria-label="Filter kategori"
           value={cat}
           onChange={(event) => {
             setCat(event.target.value)
@@ -291,6 +330,7 @@ export default function Batch({ data = [] }) {
 
         <select
           className={selectClass}
+          aria-label="Filter prioritas"
           value={ai}
           onChange={(event) => {
             setAi(event.target.value)
@@ -301,6 +341,20 @@ export default function Batch({ data = [] }) {
           <option value="prioritas">Prioritas</option>
           <option value="bukan">Bukan prioritas</option>
         </select>
+
+        <button
+          type="button"
+          aria-pressed={low}
+          onClick={() => {
+            setLow((value) => !value)
+            resetLimit()
+          }}
+          className={`w-full whitespace-nowrap rounded-[10px] border px-3.5 py-2.5 text-sm font-semibold transition sm:w-auto ${
+            low ? 'border-[#e0a63a] bg-[#fff4dc] text-[#8a5a00]' : 'border-[#dfe7e1] bg-white text-[#52685f] hover:border-[#e0a63a]'
+          }`}
+        >
+          Stok menipis ({lowStock.size})
+        </button>
       </div>
 
       {aiState === 'error' && (
@@ -322,7 +376,13 @@ export default function Batch({ data = [] }) {
             Tidak ada batch yang cocok. Ubah kata kunci atau filter.
           </p>
         ) : (
-          <table className="w-full min-w-[1040px] border-collapse">
+          <table className="w-full min-w-[1100px] table-fixed border-collapse">
+            <colgroup>
+              <col />
+              {[110, 115, 85, 75, 100, 95, 105, 115, 100].map((lebar, i) => (
+                <col key={i} style={{ width: `${lebar}px` }} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
                 {[
@@ -339,7 +399,7 @@ export default function Batch({ data = [] }) {
                 ].map((heading) => (
                   <th
                     key={heading}
-                    className={`border-b border-[#e6ece7] px-2 py-2.5 text-[10px] font-bold uppercase tracking-[0.07em] text-[#809089] ${
+                    className={`whitespace-nowrap border-b border-[#e6ece7] px-2 py-2.5 text-[10px] font-bold uppercase tracking-[0.07em] text-[#809089] ${
                       numericHeadings.includes(heading)
                         ? 'text-center'
                         : 'text-left'
@@ -360,13 +420,13 @@ export default function Batch({ data = [] }) {
 
                 return (
                   <tr className="hover:bg-[#fafcf9]" key={b.batch_id}>
-                    <td className={`${cellClass} min-w-[190px]`}>
+                    <td className={cellClass}>
                       <b className="text-xs font-semibold">
                         {b.product_name}
                       </b>
                     </td>
 
-                    <td className={cellClass}>{b.category}</td>
+                    <td className={`${cellClass} whitespace-nowrap`}>{b.category}</td>
                     <td className={`${cellClass} whitespace-nowrap`}>
                       {b.batch_number}
                     </td>
@@ -397,7 +457,7 @@ export default function Batch({ data = [] }) {
                     </td>
 
                     <td className={cellClass}>
-                      {!expired && result ? (
+                      {result && (!expired || result.tindakan_label) ? (
                         <button
                           type="button"
                           data-saran-button
@@ -405,7 +465,9 @@ export default function Batch({ data = [] }) {
                           disabled={saran?.id === b.batch_id && saran.loading}
                           className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#1f78b4] px-2.5 py-[5px] text-[11px] font-semibold text-white hover:bg-[#19689c] disabled:opacity-60"
                           onClick={(event) =>
-                            handleLihatSaran(event, b.batch_id)
+                            expired
+                              ? showSaranKedaluwarsa(event, b.batch_id, result)
+                              : handleLihatSaran(event, b.batch_id)
                           }
                         >
                           {saran?.id === b.batch_id && saran.loading
