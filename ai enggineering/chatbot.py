@@ -95,26 +95,99 @@ class DataStok:
 
 # memahami pertanyaan
 
-KATA_TRANSAKSI = ["bayar", "pembayaran", "checkout", "pesankan", "memesan", "mau pesan",
-                  "ingin pesan", "lacak", "resi", "pengiriman", "belikan", "transfer"]
-KATA_MEDIS = ["penyakit", "diagnos", "gejala", "resep", "dosis", "mengobati", "pengobatan",
-              "sakit apa", "dokter hewan"]
-KATA_REKOMENDASI = ["rekomendasi", "saran", "tindakan", "sebaiknya", "harus diapakan",
-                    "apa yang harus", "perlu dilakukan", "diskon", "promo", "prioritas",
-                    "didahulukan", "dijual duluan", "dijual lebih dulu", "segera dijual",
-                    "bundling", "cuci gudang", "strategi", "fokus jual", "cocok dijual",
-                    "layak dijual", "bagusnya dijual", "enaknya dijual", "potongan harga",
-                    "obral", "habiskan"]
-KATA_KEDALUWARSA = ["kedaluwarsa", "kadaluarsa", "kadaluwarsa", "kedaluarsa", "expired",
-                    "expire", "hampir basi", "masa simpan", "exp"]
-KATA_TERLARIS = ["terlaris", "paling laku", "paling laris", "best seller", "bestseller",
-                 "paling banyak terjual", "banyak terjual", "laris", "favorit"]
-KATA_LAMBAT = ["lambat", "slow", "kurang laku", "tidak laku", "belum laku",
-               "paling sedikit terjual", "mandek", "menumpuk", "seret", "sepi"]
-KATA_STOK = ["stok", "stock", "sisa", "tersedia", "jumlah", "berapa", "harga"]
-KATA_UMUM_TOKO = ["kondisi", "ringkasan", "rangkuman", "laporan", "performa", "evaluasi",
-                  "jualan", "penjualan", "perhatian", "aman", "overview", "summary",
-                  "toko", "gudang", "persediaan", "inventaris", "inventory"]
+KATA_TRANSAKSI = [
+    "bayar", "pembayaran", "checkout", "pesankan", "memesan", "mau pesan",
+    "ingin pesan", "orderkan", "lacak", "resi", "pengiriman", "belikan",
+    "transfer", "ongkir", "kurir", "cod", "refund", "retur pembelian",
+]
+KATA_MEDIS = [
+    "penyakit", "diagnosis", "diagnosa", "mendiagnosis", "gejala", "dosis",
+    "obat", "obatnya", "mengobati", "pengobatan", "sakit apa", "sakit",
+    "dokter hewan", "resep obat", "resep dokter", "vaksin", "demam",
+    "muntah", "diare", "infeksi", "luka", "racun", "keracunan", "batuk",
+]
+KATA_INVENTARIS_KUAT = [
+    "stok", "stock", "restock", "batch", "gudang", "inventaris", "inventory",
+    "persediaan", "kedaluwarsa", "kadaluwarsa", "kadaluarsa", "kedaluarsa",
+    "expired", "expire", "exp", "terlaris", "paling laku", "paling laris",
+    "best seller", "bestseller", "lambat terjual", "kurang laku", "tidak laku",
+    "belum laku", "slow moving", "bundling", "cuci gudang", "royal petcare",
+    "petcare", "petshop", "pet shop", "prioritas penjualan", "tahan restock",
+]
+KATA_LUAR_KONTEKS = [
+    # cuaca, geografi, bencana
+    "cuaca", "hujan", "mendung", "suhu udara", "iklim", "prakiraan",
+    "gempa", "banjir", "tsunami", "ibu kota", "ibukota", "benua", "negara",
+    "gunung", "laut", "sungai", "populasi", "penduduk",
+    # hiburan, olahraga, wisata
+    "film", "bioskop", "drakor", "drama", "anime", "manga", "komik", "novel",
+    "serial", "netflix", "youtube", "lagu", "musik", "penyanyi", "konser",
+    "game", "gaming", "sepak bola", "sepakbola", "timnas", "liga",
+    "pertandingan", "skor bola", "piala dunia", "wisata", "liburan", "piknik",
+    "explore", "itinerary", "hotel", "penginapan", "tiket pesawat", "pesawat",
+    "kereta", "bandara", "restoran", "kafe", "cafe", "nongkrong", "tempat makan",
+    "destinasi", "catur",
+    # kuliner & resep masakan
+    "rendang", "nasi goreng", "bakso", "soto", "mie", "sate", "martabak",
+    "seblak", "goreng", "masak", "masakan", "memasak", "kuliner", "bumbu",
+    "resep", "makan siang", "makan malam", "sarapan", "katering", "kue",
+    "kopi", "teh",
+    # keuangan umum, berita, politik, hukum
+    "emas", "antam", "saham", "reksadana", "reksa dana", "bitcoin", "kripto",
+    "crypto", "forex", "kurs", "dolar", "dollar", "inflasi",
+    "presiden", "wakil presiden", "menteri", "gubernur", "bupati", "walikota",
+    "dpr", "pemilu", "pilkada", "pilpres", "politik", "partai", "undang-undang",
+    "hukum", "pengadilan", "pajak pribadi", "kpr", "pinjol", "kredit motor",
+    "kredit mobil", "berita hari ini", "gosip", "seleb", "artis",
+    # pendidikan, sains, pemrograman, kreativitas
+    "coding", "koding", "programming", "pemrograman", "python", "javascript",
+    "java", "html", "css", "php", "golang", "react", "sql", "algoritma",
+    "website", "aplikasi android", "kalkulus", "integral", "turunan",
+    "matematika", "fisika", "kimia", "biologi", "sejarah", "geografi",
+    "tugas sekolah", "pr sekolah", "ujian", "skripsi", "makalah", "esai",
+    "jurnal ilmiah", "terjemahkan", "translate", "bahasa inggris",
+    "bahasa jepang", "puisi", "cerpen", "pantun", "dongeng", "cerita fiksi",
+    "lelucon", "joke", "humor", "tebak-tebakan", "quotes", "surat cinta",
+    "pacar", "jodoh", "zodiak", "ramalan", "shio", "mimpi", "kado",
+    "ulang tahun", "nikah", "pernikahan",
+    # barang/jasa di luar petshop
+    "iphone", "samsung", "xiaomi", "laptop", "komputer", "hp", "smartphone",
+    "motor", "mobil", "bensin", "pertamax", "pertalite", "solar", "oli",
+    "rumah", "tanah", "properti", "kontrakan", "kos", "apartemen",
+    "baju", "celana", "sepatu", "hijab", "skincare", "kosmetik", "parfum",
+    "jam tangan",
+    # pertanyaan umum / personal non-usaha
+    "jam berapa", "tanggal berapa", "siapa penemu", "siapa yang membuat",
+    "pencipta", "umur kamu", "umur", "kamu siapa", "nama kamu", "lagi ngapain",
+    "udah makan", "sudah makan", "cuti", "gaji karyawan", "lowongan kerja",
+    "loker", "lamaran kerja", "horoskop",
+]
+KATA_REKOMENDASI = [
+    "rekomendasi", "saran", "tindakan", "sebaiknya", "harus diapakan",
+    "apa yang harus", "perlu dilakukan", "diskon", "promo", "prioritas",
+    "didahulukan", "dijual duluan", "dijual lebih dulu", "segera dijual",
+    "bundling", "cuci gudang", "strategi", "fokus jual", "cocok dijual",
+    "layak dijual", "bagusnya dijual", "enaknya dijual", "potongan harga",
+    "obral", "habiskan",
+]
+KATA_KEDALUWARSA = [
+    "kedaluwarsa", "kadaluwarsa", "kadaluarsa", "kedaluarsa",
+    "expired", "expire", "hampir basi", "masa simpan", "exp",
+]
+KATA_TERLARIS = [
+    "terlaris", "paling laku", "paling laris", "best seller", "bestseller",
+    "paling banyak terjual", "banyak terjual", "laris", "favorit",
+]
+KATA_LAMBAT = [
+    "lambat", "slow", "kurang laku", "tidak laku", "belum laku",
+    "paling sedikit terjual", "mandek", "menumpuk", "seret", "sepi",
+]
+KATA_STOK = ["stok", "stock", "sisa", "tersedia", "jumlah", "harga"]
+KATA_UMUM_TOKO = [
+    "kondisi", "ringkasan", "rangkuman", "laporan", "performa", "evaluasi",
+    "jualan", "penjualan", "perhatian", "aman", "overview", "summary",
+    "toko", "gudang", "persediaan", "inventaris", "inventory",
+]
 
 KATA_UMUM = {
     "produk", "barang", "yang", "apa", "saja", "ada", "berapa", "di", "ke", "dan", "atau",
@@ -127,8 +200,8 @@ KATA_UMUM = {
     "gudang", "kamu", "anda", "lebih", "sangat", "mendekati", "hampir", "segera", "saat",
     "berikan", "beri", "pilih", "pilihkan", "opsi", "pilihan", "jual", "dijual", "cocok",
     "bagus", "enak", "enaknya", "bagusnya", "persen", "butuh", "perlu", "bikin", "buat",
-    "coba", "kira", "menurut", "menurutmu", "nih", "sih", "aja", "saja", "gak", "tidak",
-    "nggak", "belum", "top", "fokus", "butuh", "perhatian", "sebesar", "sekitar",
+    "coba", "kira", "menurut", "menurutmu", "nih", "sih", "aja", "gak", "tidak",
+    "nggak", "belum", "top", "fokus", "perhatian", "sebesar", "sekitar",
 }
 STOPWORD = set(KATA_UMUM)
 for _daftar in (KATA_TRANSAKSI, KATA_MEDIS, KATA_REKOMENDASI, KATA_KEDALUWARSA,
@@ -136,21 +209,34 @@ for _daftar in (KATA_TRANSAKSI, KATA_MEDIS, KATA_REKOMENDASI, KATA_KEDALUWARSA,
     for _frasa in _daftar:
         STOPWORD.update(re.findall(r"[a-z0-9]+", _frasa))
 
+PESAN_LUAR_KONTEKS = (
+    "Maaf, pertanyaan tersebut di luar konteks usaha Royal PetCare. "
+    "Saya hanya dapat membantu informasi persediaan, seperti stok produk, "
+    "tanggal kedaluwarsa, produk terlaris atau lambat terjual, serta rekomendasi promo dan diskon."
+)
 PESAN_BANTUAN = (
-    "Maaf, saya belum paham maksud pertanyaannya. Kamu bisa tanya seputar persediaan Royal PetCare, misalnya:\n"
+    "Maaf, saya hanya dapat membantu pertanyaan seputar persediaan dan stok Royal PetCare. "
+    "Untuk pertanyaan tersebut, saya belum bisa membantu. Kamu bisa menanyakan, misalnya:\n"
     "- \"Berapa stok Unicat kaleng?\"\n"
     "- \"Produk apa yang mendekati kedaluwarsa minggu ini?\"\n"
     "- \"Berikan 3 produk yang cocok didiskon 30% minggu ini\"\n"
     "- \"Produk terlaris dan yang paling lambat terjual\"\n"
-    "- \"Gimana kondisi stok toko saat ini?\"")
-PESAN_SAPAAN = ("Halo! Saya asisten persediaan Royal PetCare. Kamu bisa tanya soal stok, "
-                "produk mendekati kedaluwarsa, produk terlaris, stok lambat terjual, atau "
-                "minta rekomendasi promo dan diskon.")
-PESAN_MEDIS = ("Maaf, saya tidak bisa mendiagnosis penyakit atau memberi saran pengobatan hewan. "
-               "Silakan konsultasi langsung dengan dokter hewan. Saya bisa membantu informasi "
-               "stok, kedaluwarsa, penjualan, dan rekomendasi tindakan untuk produk.")
-PESAN_TRANSAKSI = ("Maaf, chatbot ini hanya memberi informasi persediaan. Pemesanan, pembayaran, "
-                   "dan pelacakan pengiriman tidak tersedia di sini.")
+    "- \"Gimana kondisi stok toko saat ini?\""
+)
+PESAN_SAPAAN = (
+    "Halo! Saya asisten persediaan Royal PetCare. Kamu bisa tanya soal stok, "
+    "produk mendekati kedaluwarsa, produk terlaris, stok lambat terjual, atau "
+    "minta rekomendasi promo dan diskon."
+)
+PESAN_MEDIS = (
+    "Maaf, saya tidak bisa mendiagnosis penyakit atau memberi saran pengobatan hewan. "
+    "Silakan konsultasi langsung dengan dokter hewan. Saya bisa membantu informasi "
+    "stok, kedaluwarsa, penjualan, dan rekomendasi tindakan untuk produk."
+)
+PESAN_TRANSAKSI = (
+    "Maaf, chatbot ini hanya memberi informasi persediaan. Pemesanan, pembayaran, "
+    "dan pelacakan pengiriman tidak tersedia di sini."
+)
 
 
 def _bersih(teks):
@@ -158,7 +244,7 @@ def _bersih(teks):
 
 
 def _ada(t, daftar):
-    return any(k in t for k in daftar)
+    return any(re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", t) for k in daftar)
 
 
 def _kata(teks):
@@ -179,11 +265,17 @@ def _kata_biasa(w):
 
 
 def deteksi_intent(t):
-    """Menebak jenis pertanyaan dari kata kunci. Hasilnya None kalau tidak dikenali."""
+    """Menebak jenis pertanyaan dari kata kunci batas kata. Hasilnya None kalau tidak dikenali."""
     if _ada(t, KATA_TRANSAKSI):
         return "transaksi"
-    if _ada(t, KATA_MEDIS) and not _ada(t, KATA_STOK + KATA_KEDALUWARSA):
+
+    ada_inv_kuat = _ada(t, KATA_INVENTARIS_KUAT)
+    if _ada(t, KATA_MEDIS) and not ada_inv_kuat and not _ada(t, KATA_STOK + KATA_KEDALUWARSA):
         return "medis"
+
+    if _ada(t, KATA_LUAR_KONTEKS) and not ada_inv_kuat:
+        return "luar_konteks"
+
     if _ada(t, KATA_REKOMENDASI):
         return "rekomendasi"
     if _ada(t, KATA_KEDALUWARSA):
@@ -203,6 +295,14 @@ def _sapaan(t):
     return len(t) <= 40 and re.match(
         r"^(halo|hai|hi|hello|selamat (pagi|siang|sore|malam)|terima kasih|makasih|thanks|"
         r"assalamualaikum)\b", t) is not None
+
+
+def _adalah_lanjutan(t):
+    """True kalau pesan pendek berbentuk lanjutan percakapan, misalnya 'yang snack saja?'."""
+    return len(t) <= 60 and re.match(
+        r"^(yang|kalau|kalo|khusus|hanya|cuma|selain|terus|dan|sama|untuk|di|dari|tadi)\b",
+        t,
+    ) is not None
 
 
 def _ada_batas_waktu(t):
@@ -358,7 +458,7 @@ def _hitung_stok(df, t):
 def _hitung_kedaluwarsa(df, t):
     sub, _ = saring_produk(df, t)
     sub = sub[sub["current_stock"] > 0]
-    kata_lewat = r"(kedaluwarsa|kadaluarsa|kadaluwarsa|kedaluarsa|expired|lewat|exp)"
+    kata_lewat = r"(kedaluwarsa|kadaluwarsa|kadaluarsa|kedaluarsa|expired|lewat|exp)"
     ada_jangka = re.search(r"\d+\s*(hari|minggu|bulan)|hari ini|besok|minggu ini|bulan ini|"
                            r"seminggu|sebulan|dalam|mendekati|hampir|akan", t) is not None
     sudah_lewat = (re.search(r"\b(sudah|telah)\s+" + kata_lewat, t) is not None
@@ -535,7 +635,7 @@ Aturan:
 2. Gunakan HANYA fakta, nama produk, dan angka yang ada di "data", "ringkasan", "catatan", atau "pertanyaan". Jangan mengarang angka, produk, persentase diskon baru, atau menghitung ulang.
 3. Jika pengguna meminta kriteria spesifik (seperti diskon 30% atau masa kedaluwarsa 7 hari) dan "catatan" menyatakan tidak ada yang persis cocok, sampaikan dengan jujur lalu jelaskan opsi terdekat dari "data".
 4. Bahasa Indonesia yang natural, ramah, dan ringkas seperti rekan kerja (tidak kaku). Gunakan poin "-" jika menampilkan beberapa produk, lengkap dengan alasan singkat (sisa hari, stok, dan tindakan/diskon jika tersedia).
-5. Jangan memberi saran medis, diagnosis, resep, atau pengobatan hewan. Jangan menerima pesanan atau pembayaran.
+5. Jawab HANYA pertanyaan seputar persediaan dan operasional stok Royal PetCare. Tolak dengan sopan pertanyaan di luar konteks usaha (seperti cuaca, politik, hiburan, kuliner/resep masakan, tugas sekolah, pemrograman, investasi, atau hal pribadi), saran medis/diagnosis/resep/pengobatan hewan, serta pemesanan/pembayaran/pengiriman.
 6. Jawab hanya dengan JSON valid tanpa teks lain: {"jawaban": "..."}"""
 
 
@@ -593,6 +693,9 @@ def susun_dengan_ai(pesan, hasil, riwayat=None):
 
 def _susun(pesan, hasil, riwayat=None):
     jawaban = jawaban_standar(hasil)
+    # Ringkasan stok umum / pencarian kosong dijawab langsung tanpa memanggil Gemini
+    if hasil["intent"] in ("stok", "kedaluwarsa") and (hasil["kosong"] or not hasil["baris"]):
+        return jawaban, "rule", None
     if hasil["kosong"] and not hasil["ringkasan"]:
         return jawaban, "rule", None
     try:
@@ -744,21 +847,28 @@ def buat_jawaban(pesan, riwayat, data_stok, rekomendasi_fn=None, hari_ini=None):
 
     df = None
     if intent is None:
-        # Cek dulu apakah pertanyaan menyebut nama produk/kategori dari data
-        df = data_stok.tabel(hari_ini)
-        _, info_produk = saring_produk(df, t)
-        if info_produk["ada_filter"]:
-            intent = "stok"
-        else:
+        lanjutan = _adalah_lanjutan(t)
+        if lanjutan:
             sebelumnya = _pesan_user_terakhir(riwayat)
-            if sebelumnya:
+            if sebelumnya and deteksi_intent(_bersih(sebelumnya)) not in (
+                None, "luar_konteks", "medis", "transaksi"
+            ):
                 gabungan = _bersih(sebelumnya + " " + pesan)
-                intent = deteksi_intent(gabungan)
-                if intent:
+                intent_gabungan = deteksi_intent(gabungan)
+                if intent_gabungan not in (None, "luar_konteks", "medis", "transaksi"):
+                    intent = intent_gabungan
                     t = gabungan
+
+        if intent is None and not lanjutan:
+            df = data_stok.tabel(hari_ini)
+            _, info_produk = saring_produk(df, t)
+            if info_produk["ada_filter"]:
+                intent = "stok"
 
     if intent is None:
         return _tetap("tidak_dipahami", PESAN_BANTUAN)
+    if intent == "luar_konteks":
+        return _tetap("luar_konteks", PESAN_LUAR_KONTEKS)
     if intent == "transaksi":
         return _tetap("transaksi", PESAN_TRANSAKSI)
     if intent == "medis":
