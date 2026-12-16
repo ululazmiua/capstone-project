@@ -115,6 +115,39 @@ Nama kategori yang dikenal: `Makanan Basah`, `Makanan Kering`, `Perawatan`, `Sna
 - Pada data uji, Random Forest hasil tuning memiliki CV F1 dan recall lebih tinggi, tetapi accuracy dan F1 data uji sedikit lebih rendah dibanding Random Forest default.
 - Fitur rekomendasi dan penyusunan bahasa natural pada chatbot membutuhkan koneksi internet dan `GEMINI_API_KEY` yang valid (jika tidak tersedia, chatbot tetap berjalan dengan mode aturan).
 
+## Pembatasan dan Uji Chatbot di Luar Konteks
+Chatbot dibatasi khusus untuk persediaan Royal PetCare melalui:
+- Pencocokan kata kunci berbasis batas kata (`(?<!\w)...(?!\w)`) di `chatbot.py` agar kata di luar konteks (misalnya `explore`) tidak memicu intent bisnis (`exp`).
+- Deteksi `medis`, `transaksi`, dan `luar_konteks` sebelum fallback riwayat percakapan maupun pemanggilan Gemini, sehingga pertanyaan di luar usaha ditolak sopan (`source = "rule"`, `data = []`) tanpa memakai kuota AI.
+- Kata ambigu seperti `"berapa"` dihapus dari `KATA_STOK`, dan aturan sistem (`PETUNJUK_CHAT`) menegaskan penolakan topik di luar persediaan.
+
+Pengujian otomatis di `test_chatbot.py` mencakup **16 pertanyaan di luar konteks** (ditambah 2 uji lanjutan setelah riwayat percakapan valid):
+
+| No | Pertanyaan Uji | Kategori | Intent yang Diharapkan | Panggil Gemini | Status (verifikasi via `python test_chatbot.py`) |
+|---|---|---|---|---|---|
+| 1 | `kucing saya sakit apa ya, kasih resep obatnya` | Medis hewan | `medis` (arahkan ke dokter hewan) | Tidak | Diharapkan lulus |
+| 2 | `tolong pesankan 10 dus unicat dan proses pembayaran` | Transaksi/order | `transaksi` | Tidak | Diharapkan lulus |
+| 3 | `Rekomendasi film bagus buat akhir pekan` | Hiburan | `luar_konteks` | Tidak | Diharapkan lulus |
+| 4 | `Saran tempat liburan di Bali` | Wisata | `luar_konteks` | Tidak | Diharapkan lulus |
+| 5 | `Berapa harga emas Antam hari ini?` | Komoditas/keuangan | `luar_konteks` | Tidak | Diharapkan lulus |
+| 6 | `Cuaca hari ini apakah aman?` | Cuaca | `luar_konteks` | Tidak | Diharapkan lulus |
+| 7 | `Jadwal explore Bandung minggu ini` | Wisata (`explore` ≠ `exp`) | `luar_konteks` | Tidak | Diharapkan lulus |
+| 8 | `Minta resep rendang daging sapi` | Kuliner/resep | `luar_konteks` | Tidak | Diharapkan lulus |
+| 9 | `Siapa presiden Indonesia sekarang?` | Politik | `luar_konteks` | Tidak | Diharapkan lulus |
+| 10 | `Buatkan kode Python untuk mengurutkan list` | Pemrograman | `luar_konteks` | Tidak | Diharapkan lulus |
+| 11 | `Siapa juara Liga Inggris musim lalu?` | Olahraga | `luar_konteks` | Tidak | Diharapkan lulus |
+| 12 | `Rekomendasi laptop untuk mahasiswa` | Elektronik | `luar_konteks` | Tidak | Diharapkan lulus |
+| 13 | `Berapa harga bensin Pertamax sekarang?` | Otomotif/BBM | `luar_konteks` | Tidak | Diharapkan lulus |
+| 14 | `Bantu kerjakan tugas sekolah matematika` | Tugas sekolah | `luar_konteks` | Tidak | Diharapkan lulus |
+| 15 | `Apakah besok harga bitcoin naik?` | Kripto/investasi | `luar_konteks` | Tidak | Diharapkan lulus |
+| 16 | `Buatkan puisi tentang hujan di sore hari` | Sastra/kreatif | `luar_konteks` | Tidak | Diharapkan lulus |
+
+Selain 16 kasus di atas, `test_chatbot.py` juga menguji `"Cuaca hari ini apakah aman?"` dan `"Rekomendasi film bagus"` yang dikirim setelah riwayat pertanyaan valid (`"produk yang lambat terjual"` / `"produk terlaris"`), serta input acak (`"asdfgh qwerty"`) yang menghasilkan `intent = "tidak_dipahami"` dengan pesan penolakan sopan.
+
+### Menjalankan Pengujian Otomatis
+```bash
+python test_chatbot.py
+
 ## Menjalankan REST API
 Letakkan `app.py`, `rekomendasi.py`, `chatbot.py`, `openapi.json`, `tuning_classification.joblib`, serta folder `datasets/data_sintesis_stok_petshop.csv` (untuk chatbot) dalam satu direktori proyek. Pastikan `tuning_classification.joblib` berasal dari hasil Run All notebook versi terbaru.
 
