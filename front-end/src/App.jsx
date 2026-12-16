@@ -44,7 +44,7 @@ const ADMIN_MENU = [
 
 function loadSavedSession() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY) || localStorage.getItem('user')
+    const raw = localStorage.getItem(SESSION_KEY)
     const session = raw ? JSON.parse(raw) : null
     // Abaikan sesi lama yang role-nya bukan 'admin' atau 'karyawan'.
     return session && (session.role === 'admin' || session.role === 'karyawan') ? session : null
@@ -75,7 +75,6 @@ export default function App() {
       setAuthUser(sessionData)
       try {
         localStorage.setItem(SESSION_KEY, JSON.stringify(sessionData))
-        localStorage.setItem('user', JSON.stringify(sessionData))
       } catch {
         // abaikan jika storage penuh
       }
@@ -88,7 +87,6 @@ export default function App() {
     setAuthUser(null)
     try {
       localStorage.removeItem(SESSION_KEY)
-      localStorage.removeItem('user')
     } catch {
       // abaikan
     }
@@ -149,25 +147,6 @@ export default function App() {
       clearInterval(timer)
     }
   }, [authUser])
-
-  useEffect(() => {
-    try {
-      localStorage.removeItem('royal-petcare-registration-requests')
-      localStorage.removeItem('petcare_dismissed_registrations')
-      const legacyKeys = []
-
-      for (let index = 0; index < localStorage.length; index += 1) {
-        const key = localStorage.key(index)
-        if (key && key.startsWith('royal-petcare-demo:')) {
-          legacyKeys.push(key)
-        }
-      }
-
-      legacyKeys.forEach((key) => localStorage.removeItem(key))
-    } catch (error) {
-      console.warn('Pembersihan data lama gagal:', error)
-    }
-  }, [])
 
   const say = (m) => {
     setToast(m)

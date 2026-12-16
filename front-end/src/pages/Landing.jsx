@@ -10,10 +10,10 @@ const ICONS = {
   karyawan:
     'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
   chatbot: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+  saran: 'M9 18h6 M10 22h4 M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14',
   user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
   login: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4 M10 17l5-5-5-5 M15 12H3',
-  check: 'M20 6 9 17l-5-5',
   arrow: 'M5 12h14 M13 6l6 6-6 6',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
 }
@@ -40,7 +40,7 @@ const FEATURES = [
   {
     icon: 'dashboard',
     title: 'Dashboard',
-    text: 'Pantau kondisi toko dalam satu halaman.',
+    text: 'Pantau stok yang mendekati kedaluwarsa, nilai stok berisiko, grafik penjualan, dan produk terlaris dalam satu halaman.',
   },
   {
     icon: 'penjualan',
@@ -50,12 +50,17 @@ const FEATURES = [
   {
     icon: 'stok',
     title: 'Stok & Batch',
-    text: 'Lihat semua batch beserta sisa stok, tanggal kedaluwarsa, dan status prioritas dari analisis AI, lalu cari atau saring sesuai kebutuhan.',
+    text: 'Lihat semua batch beserta sisa stok, tanggal kedaluwarsa, dan status prioritas dari analisis AI. Cari atau saring sesuai kebutuhan, termasuk filter Stok menipis untuk produk yang perlu ditambah stoknya.',
+  },
+  {
+    icon: 'saran',
+    title: 'Rekomendasi AI',
+    text: 'Klik Lihat Saran di halaman Stok & Batch untuk melihat tindakan yang disarankan AI untuk tiap batch, beserta alasannya.',
   },
   {
     icon: 'barangMasuk',
     title: 'Barang Masuk',
-    text: 'Catat barang yang baru masuk lengkap dengan batch, jumlah, harga satuan, supplier, dan kedaluwarsa.',
+    text: 'Catat barang yang baru masuk, baik produk baru maupun yang sudah terdaftar, lengkap dengan jumlah, harga satuan, supplier, dan kedaluwarsa. Nomor batch dibuat otomatis.',
   },
   {
     icon: 'supplier',
@@ -70,25 +75,25 @@ const FEATURES = [
   {
     icon: 'chatbot',
     title: 'Chatbot',
-    text: 'Asisten percakapan untuk membantu pekerjaan harian di toko.',
+    text: 'Ajukan pertanyaan tentang stok, penjualan, atau rekomendasi melalui tombol Tanya Asisten di setiap halaman. Riwayat percakapan tersimpan per akun.',
   },
 ]
 
 // Status batch yang tampil di halaman Stok & Batch (sama dengan kolom "Status").
 const PRIORITY_STATUSES = [
   {
-    label: 'Prioritas',
+    label: 'Prioritas Dijual',
     rule: 'Disarankan dijual lebih dulu',
-    cls: 'bg-[#fff2dc] text-[#a76b1e]',
+    cls: 'bg-[#fdecea] text-[#c2412f]',
   },
   {
     label: 'Bukan prioritas',
-    rule: 'Belum perlu didahulukan',
+    rule: 'Belum perlu didahulukan, termasuk batch yang sudah kedaluwarsa',
     cls: 'bg-[#edf1ed] text-[#52685f]',
   },
   {
     label: '–',
-    rule: 'Tidak dianalisis (batch kedaluwarsa atau stok habis)',
+    rule: 'Stok habis sehingga tidak dianalisis, atau status dari AI belum berhasil dimuat',
     cls: 'bg-[#f3f6f3] text-[#788984]',
   },
 ]
@@ -97,20 +102,22 @@ const GUIDE_STAFF = [
   { icon: 'user', title: 'Daftar akun', text: 'Klik Daftar, lalu isi nama lengkap, username, email, dan password.' },
   { icon: 'clock', title: 'Tunggu persetujuan', text: 'Akun aktif setelah disetujui oleh Admin toko.' },
   { icon: 'login', title: 'Masuk', text: 'Masuk memakai email atau username dan password kamu.' },
-  { icon: 'dashboard', title: 'Dashboard', text: 'Pantau kondisi toko dalam satu halaman.' },
-  { icon: 'penjualan', title: 'Penjualan', text: 'Catat barang yang terjual: pilih produk dan batch (batch yang disarankan sudah terpilih), isi jumlah, lalu simpan. Riwayat penjualan tampil di bawahnya.' },
-  { icon: 'stok', title: 'Stok & Batch', text: 'Lihat semua batch beserta stok, tanggal kedaluwarsa, sisa hari, dan status prioritas. Cari atau saring sesuai kebutuhan.' },
-  { icon: 'barangMasuk', title: 'Barang Masuk', text: 'Pilih produk, lalu isi jumlah, harga satuan, tanggal, kedaluwarsa, dan supplier. Batch dibuat otomatis.' },
-  { icon: 'supplier', title: 'Supplier', text: 'Simpan data supplier (email, telepon, dan alamat) agar mudah dipilih saat mencatat barang masuk.' },
+  { icon: 'dashboard', title: 'Dashboard', text: 'Pantau stok yang mendekati kedaluwarsa, nilai stok berisiko, dan grafik penjualan.' },
+  { icon: 'penjualan', title: 'Penjualan', text: 'Catat barang yang terjual: pilih produk dan batch (batch yang disarankan sudah terpilih), isi jumlah dan tanggal, lalu simpan. Riwayat penjualan tampil di bawahnya.' },
+  { icon: 'stok', title: 'Stok & Batch', text: 'Lihat semua batch beserta stok, tanggal kedaluwarsa, sisa hari, dan status prioritas. Klik Lihat Saran untuk rekomendasi AI, atau Stok menipis untuk melihat produk yang perlu ditambah stoknya.' },
+  { icon: 'barangMasuk', title: 'Barang Masuk', text: 'Pilih Produk terdaftar atau Produk baru, lalu isi jumlah, harga satuan, tanggal, kedaluwarsa, dan supplier. Batch dibuat otomatis.' },
+  { icon: 'supplier', title: 'Supplier', text: 'Tambah, ubah, atau hapus data supplier (email, telepon, dan alamat) agar mudah dipilih saat mencatat barang masuk.' },
+  { icon: 'chatbot', title: 'Tanya Asisten', text: 'Klik tombol Tanya Asisten di pojok kanan bawah untuk bertanya tentang stok, penjualan, atau rekomendasi.' },
 ]
 
 const GUIDE_ADMIN = [
   { icon: 'login', title: 'Masuk sebagai Admin', text: 'Gunakan akun admin yang sudah disediakan.' },
-  { icon: 'dashboard', title: 'Dashboard', text: 'Pantau kondisi toko dalam satu halaman.' },
-  { icon: 'stok', title: 'Stok & Batch', text: 'Pantau semua batch beserta stok, tanggal kedaluwarsa, dan status prioritas.' },
+  { icon: 'dashboard', title: 'Dashboard', text: 'Pantau stok yang mendekati kedaluwarsa, nilai stok berisiko, dan grafik penjualan.' },
+  { icon: 'stok', title: 'Stok & Batch', text: 'Pantau semua batch beserta stok, tanggal kedaluwarsa, dan status prioritas. Klik Lihat Saran untuk rekomendasi AI, atau Stok menipis untuk melihat produk yang perlu ditambah stoknya.' },
   { icon: 'barangMasuk', title: 'Barang Masuk', text: 'Periksa riwayat barang masuk per periode (isi Dari tanggal dan Sampai tanggal).' },
   { icon: 'supplier', title: 'Supplier', text: 'Lihat data supplier yang dicatat karyawan.' },
-  { icon: 'karyawan', title: 'Kelola Karyawan', text: 'Setujui atau tolak pendaftaran karyawan baru, dan atur akses akunnya.' },
+  { icon: 'karyawan', title: 'Kelola Karyawan', text: 'Setujui atau tolak pendaftaran karyawan baru, serta tambah, ubah, atau hapus akun. Jumlah pendaftaran yang menunggu tampil di menu.' },
+  { icon: 'chatbot', title: 'Tanya Asisten', text: 'Klik tombol Tanya Asisten di pojok kanan bawah untuk bertanya tentang stok, penjualan, atau rekomendasi.' },
 ]
 
 function scrollToId(id) {
@@ -166,7 +173,7 @@ const PREVIEW_STATS = [
   { title: 'Sudah kedaluwarsa', value: '12', unit: 'unit', note: '3 batch · Rp 1,1 jt', tone: 'bg-[#fbeae7] text-[#a43e32]' },
   { title: 'Kedaluwarsa 0-30 hari', value: '48', unit: 'unit', note: '5 batch', tone: 'bg-[#ffedd5] text-[#b4440c]' },
   { title: 'Kedaluwarsa 31-60 hari', value: '64', unit: 'unit', note: '7 batch', tone: 'bg-[#fff2dc] text-[#8f5a14]' },
-  { title: 'Nilai stok berisiko', value: 'Rp 4,2 jt', unit: '', note: '≈ 96 unit tak habis', tone: 'bg-[#e4f1f7] text-[#104b6b]' },
+  { title: 'Nilai stok berisiko', value: 'Rp 4,2 jt', unit: '', note: 'Diperkirakan tidak habis: 96 unit', tone: 'bg-[#e4f1f7] text-[#104b6b]' },
 ]
 
 const PREVIEW_SALES = {
@@ -418,7 +425,9 @@ export default function Landing({ onLogin, onRegister }) {
             </div>
             <p className="mt-2 text-[13px] leading-relaxed text-[#52685f]">
               Di halaman Stok &amp; Batch, setiap batch diberi status dari analisis AI untuk
-              membantu menentukan batch mana yang sebaiknya dijual lebih dulu.
+              membantu menentukan batch mana yang sebaiknya dijual lebih dulu. Klik Lihat Saran
+              untuk melihat tindakan yang disarankan beserta alasannya, misalnya “Tarik dari penjualan”
+              untuk batch yang sudah kedaluwarsa.
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {PRIORITY_STATUSES.map((s) => (
@@ -432,10 +441,6 @@ export default function Landing({ onLogin, onRegister }) {
                 </div>
               ))}
             </div>
-            <p className="mt-4 text-xs text-[#788984]">
-              Status prioritas adalah hasil analisis model, bukan kepastian bahwa produk akan
-              terjual.
-            </p>
           </div>
         </section>
 

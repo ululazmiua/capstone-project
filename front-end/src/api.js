@@ -394,100 +394,6 @@ export async function createBatch(batch) {
   return await createBarangMasuk(batch);
 }
 
-export async function updateBatch(batchId, batch) {
-  const id = Number(batchId);
-
-  if (!Number.isInteger(id) || id <= 0) {
-    fail('ID barang masuk tidak valid.');
-  }
-
-  const productName = String(
-    batch.product_name || ''
-  ).trim();
-
-  const category = String(
-    batch.category || ''
-  ).trim();
-
-  const batchNumber = String(
-    batch.batch_number || ''
-  ).trim();
-
-  const stock = Number(batch.current_stock);
-  const price = Number(batch.unit_price);
-  const expiry = normalizeDate(batch.expiry_date);
-
-  if (!productName) {
-    fail('Nama produk wajib diisi.');
-  }
-
-  if (!category) {
-    fail('Kategori produk wajib diisi.');
-  }
-
-  if (!batchNumber) {
-    fail('Nomor batch wajib diisi.');
-  }
-
-  if (!Number.isInteger(stock) || stock < 0) {
-    fail('Stok harus berupa bilangan bulat minimal 0.');
-  }
-
-  if (!Number.isFinite(price) || price < 0) {
-    fail('Harga tidak valid.');
-  }
-
-  if (!expiry) {
-    fail('Tanggal kedaluwarsa wajib diisi.');
-  }
-
-  const supplierId =
-    batch.supplier_id === '' ||
-      batch.supplier_id === null ||
-      batch.supplier_id === undefined
-      ? null
-      : Number(batch.supplier_id);
-
-  if (
-    supplierId !== null &&
-    (!Number.isInteger(supplierId) || supplierId <= 0)
-  ) {
-    fail('Supplier tidak valid.');
-  }
-
-  const payload = {
-    product_name: productName,
-    category,
-    batch_number: batchNumber,
-    current_stock: stock,
-    unit_price: price,
-    expiry_date: expiry,
-    supplier_id: supplierId,
-  };
-
-  const result = await barangMasukRequest(
-    'PATCH',
-    payload,
-    `/${id}`
-  );
-
-  if (result.success === false) {
-    fail(
-      result.message || 'Batch gagal diperbarui.'
-    );
-  }
-
-  const history = await getBarangMasuk();
-
-  return (
-    history.find(
-      (item) =>
-        Number(item.barang_masuk_id) === id
-    ) || result.data
-  );
-}
-
-
 // PENJUALAN - POSTGRESQL
 
 export async function createSale(sale) {
@@ -593,31 +499,6 @@ export async function getSales() {
         b.sale_id - a.sale_id
     );
 }
-
-export async function getSalesSummary(from, to) {
-  const params = new URLSearchParams();
-
-  if (from) {
-    params.set('from', from);
-  }
-
-  if (to) {
-    params.set('to', to);
-  }
-
-  const query = params.toString()
-    ? `?${params.toString()}`
-    : '';
-
-  const result = await penjualanRequest(
-    'GET',
-    null,
-    `/summary${query}`
-  );
-
-  return result.data;
-}
-
 
 // SUPPLIER - POSTGRESQL
 

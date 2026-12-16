@@ -9,12 +9,6 @@ export const CATEGORIES = [
   'Vitamin & Suplemen',
   'Perawatan',
 ]
-export const STATUS = {
-  KADALUARSA: { label: 'Kedaluwarsa', cls: 'bad' },
-  KRITIS: { label: 'Kritis (≤ 30 hari)', cls: 'att' },
-  WASPADA: { label: 'Waspada (31–90 hari)', cls: 'warn' },
-  AMAN: { label: 'Aman', cls: 'ok' },
-}
 export const validateUsername = (username) => {
   const valid =
     typeof username === 'string' &&
