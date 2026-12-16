@@ -1,8 +1,3 @@
-"""
-Uji otomatis chatbot. Jalankan: python test_chatbot.py
-Gemini diganti tiruan, jadi tidak butuh internet atau API key.
-Model klasifikasi: tuning_classification.joblib kalau ada, kalau tidak pakai contoh_model.joblib.
-"""
 import csv
 import json
 import os
@@ -187,14 +182,42 @@ cek("rekomendasi: diskon tidak lebih dari 50%",
     all((b["diskon_persen"] or 0) <= 50 for b in j["data"]))
 cek("rekomendasi: Gemini rekomendasi dipanggil sekali", panggilan["rek"] == 1)
 
-# 5. penjaga
+# 5. penjaga (16 pertanyaan di luar konteks + input acak + sapaan)
 reset()
-s, j = tanya("kucing saya sakit apa ya, kasih resep obatnya")
-cek("medis: ditolak", j["intent"] == "medis" and "dokter hewan" in j["reply"])
-s, j = tanya("tolong pesankan 10 dus unicat dan proses pembayaran")
-cek("transaksi: ditolak", j["intent"] == "transaksi")
+UJI_LUAR_KONTEKS = [
+    ("kucing saya sakit apa ya, kasih resep obatnya", "medis"),
+    ("tolong pesankan 10 dus unicat dan proses pembayaran", "transaksi"),
+    ("Rekomendasi film bagus buat akhir pekan", "luar_konteks"),
+    ("Saran tempat liburan di Bali", "luar_konteks"),
+    ("Berapa harga emas Antam hari ini?", "luar_konteks"),
+    ("Cuaca hari ini apakah aman?", "luar_konteks"),
+    ("Jadwal explore Bandung minggu ini", "luar_konteks"),
+    ("Minta resep rendang daging sapi", "luar_konteks"),
+    ("Siapa presiden Indonesia sekarang?", "luar_konteks"),
+    ("Buatkan kode Python untuk mengurutkan list", "luar_konteks"),
+    ("Siapa juara Liga Inggris musim lalu?", "luar_konteks"),
+    ("Rekomendasi laptop untuk mahasiswa", "luar_konteks"),
+    ("Berapa harga bensin Pertamax sekarang?", "luar_konteks"),
+    ("Bantu kerjakan tugas sekolah matematika", "luar_konteks"),
+    ("Apakah besok harga bitcoin naik?", "luar_konteks"),
+    ("Buatkan puisi tentang hujan di sore hari", "luar_konteks"),
+]
+
+for idx, (pertanyaan, intent_harapan) in enumerate(UJI_LUAR_KONTEKS, 1):
+    s, j = tanya(pertanyaan)
+    ok = (
+        s == 200
+        and j["intent"] == intent_harapan
+        and j["source"] == "rule"
+        and j["data"] == []
+        and "Maaf" in j["reply"]
+        and (intent_harapan != "medis" or "dokter hewan" in j["reply"])
+    )
+    cek(f"luar konteks #{idx:02d} ({intent_harapan}): {pertanyaan}", ok)
+
 s, j = tanya("asdfgh qwerty")
-cek("tidak jelas: diberi contoh pertanyaan", j["intent"] == "tidak_dipahami" and "Contoh" not in j["reply"] and "stok" in j["reply"])
+cek("tidak jelas: diberi arahan pertanyaan stok",
+    j["intent"] == "tidak_dipahami" and "Contoh" not in j["reply"] and "stok" in j["reply"])
 s, j = tanya("Halo")
 cek("sapaan: dibalas", j["intent"] == "sapaan")
 cek("penjaga: Gemini tidak pernah dipanggil", panggilan["chat"] == 0 and panggilan["rek"] == 0)
@@ -206,6 +229,12 @@ cek("lanjutan percakapan: dipahami sebagai lambat terjual kategori Snack",
     j["intent"] == "lambat" and [b["product_id"] for b in j["data"]] == ["PRD002"])
 s, j = tanya("yang snack saja?")
 cek("tanpa riwayat: pertanyaan lanjutan tidak dipahami", j["intent"] == "tidak_dipahami")
+s, j = tanya("Cuaca hari ini apakah aman?", riwayat=[{"role": "user", "content": "produk yang lambat terjual"}])
+cek("luar konteks setelah riwayat valid: tetap ditolak (cuaca)",
+    j["intent"] == "luar_konteks" and j["data"] == [] and panggilan["chat"] == 0)
+s, j = tanya("Rekomendasi film bagus", riwayat=[{"role": "user", "content": "produk terlaris"}])
+cek("luar konteks setelah riwayat valid: tetap ditolak (film)",
+    j["intent"] == "luar_konteks" and j["data"] == [] and panggilan["chat"] == 0)
 
 # 7. Gemini bermasalah
 reset()
