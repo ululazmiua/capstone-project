@@ -102,8 +102,8 @@ Folder [Dasbor Streamlit](Dasbor%20Streamlit/README.md) berisi prototipe dashboa
 
 - Data acuan: buku operasional kasir Royal PetCare 2026
 - Dataset: dibuat tim Data Science (data sintetis)
-- Bahasa: Python [isi versi]
-- Library: numpy, pandas, matplotlib, seaborn [isi versi]
+- Bahasa: Python [3.13.18]
+- Library: numpy [2.4.6], pandas [2.2.3], matplotlib [3.10.0], seaborn [0.13.2]
 
 ## Anggota Data Science
 
