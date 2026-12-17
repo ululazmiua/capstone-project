@@ -38,7 +38,7 @@ Penjelasan lengkap tiap kolom ada di `Kamus_Data.md`.
 2. Per 25 November 2026, berapa unit stok yang sudah kedaluwarsa serta akan kedaluwarsa dalam 0-30 hari dan 31-60 hari, dan batch mana yang diperkirakan tidak habis sebelum kedaluwarsa?
 3. Per 25 November 2026, berapa nilai jual (Rp) stok yang sudah kedaluwarsa atau diperkirakan tidak terjual per kategori, dan 10 produk mana yang nilainya paling besar?
 
-Metrik yang dipakai (rumus lengkap ada di `PertanyaanBisnis.md`):
+Metrik yang dipakai (contoh hitung ada di `PertanyaanBisnis.md`):
 
 | Metrik | Perhitungan |
 |---|---|
