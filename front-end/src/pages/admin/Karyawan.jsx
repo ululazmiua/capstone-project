@@ -7,6 +7,7 @@ import {
 } from '../../api.js'
 import { validateUsername } from '../../util.js'
 import { inputClass, Metric, panelClass } from './components.jsx'
+import { RowActions } from '../../components/Jejak.jsx'
 
 const karyawanBlank = {
   full_name: '',
@@ -717,7 +718,7 @@ export default function AdminKaryawan({ onPendingChange }) {
                     <th className="py-3 pr-3">Email</th>
                     <th className="py-3 pr-3">Role</th>
                     <th className="py-3 pr-3">Status</th>
-                    <th className="py-3">Aksi</th>
+                    <th className="py-3 text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -759,27 +760,17 @@ export default function AdminKaryawan({ onPendingChange }) {
                             : 'Aktif'}
                         </span>
                       </td>
-                      <td className="py-3">
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setKaryawanForm(account)
-                              setFormError('')
-                            }}
-                            className="font-bold text-[#155b77] hover:underline"
-                          >
-                            Ubah
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => removeKaryawan(account, 'akun')}
-                            className="font-bold text-[#a43e32] hover:underline disabled:opacity-50"
-                          >
-                            Hapus
-                          </button>
-                        </div>
+                      <td className="py-3 text-center">
+                        <RowActions
+                          allowed
+                          onEdit={() => {
+                            setKaryawanForm(account)
+                            setFormError('')
+                          }}
+                          onDelete={() => {
+                            if (!busy) removeKaryawan(account, 'akun')
+                          }}
+                        />
                       </td>
                     </tr>
                   ))}
