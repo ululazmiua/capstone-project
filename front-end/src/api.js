@@ -155,6 +155,47 @@ function cleanBatchInput(batch) {
 }
 
 
+// TOKEN LOGIN
+// Backend memakai token untuk mencatat siapa yang menyimpan, mengubah, atau menghapus data.
+function authHeaders() {
+  try {
+    const session = JSON.parse(localStorage.getItem('petcare_auth_session') || 'null');
+    return session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
+// JEJAK PERUBAHAN
+// Data yang dihapus tetap dikirim backend (deleted_at terisi) agar riwayatnya bisa ditampilkan.
+function auditFields(item) {
+  const edits = Array.isArray(item.edits)
+    ? item.edits
+        .map((edit) => ({
+          edited_at: edit.edited_at || null,
+          edited_by_name: String(edit.edited_by_name || ''),
+          changes: Array.isArray(edit.changes)
+            ? edit.changes.map((change) => ({
+                field: String(change.field || ''),
+                old_value: change.old_value ?? null,
+                new_value: change.new_value ?? null,
+              }))
+            : [],
+        }))
+        .sort((a, b) => String(a.edited_at || '').localeCompare(String(b.edited_at || '')))
+    : [];
+
+  return {
+    created_at: item.created_at || null,
+    created_by_name: String(item.created_by_name || ''),
+    deleted_at: item.deleted_at || null,
+    deleted_by_name: String(item.deleted_by_name || ''),
+    deleted: Boolean(item.deleted_at),
+    edits,
+  };
+}
+
+
 // HELPER REQUEST BARANG MASUK
 const BARANG_MASUK_API =
   'http://127.0.0.1:5000/api/barangmasuk';
@@ -172,6 +213,7 @@ async function barangMasukRequest(
       method,
       headers: {
         'Content-Type': 'application/json',
+        ...authHeaders(),
       },
       data: data ?? undefined,
       validateStatus: () => true,
@@ -217,6 +259,7 @@ async function penjualanRequest(
       method,
       headers: {
         'Content-Type': 'application/json',
+        ...authHeaders(),
       },
       data: data ?? undefined,
       validateStatus: () => true,
@@ -281,6 +324,7 @@ export async function getBarangMasuk() {
         expiryDate,
         Number(item.current_stock || 0)
       ),
+      ...auditFields(item),
     };
   });
 }
@@ -300,8 +344,8 @@ export async function createBarangMasuk(batch) {
     fail('Tanggal penerimaan wajib diisi.');
   }
 
-  if (entryDate > todayText()) {
-    fail('Tanggal penerimaan tidak boleh lebih dari hari ini.');
+  if (entryDate !== todayText()) {
+    fail('Tanggal barang masuk harus tanggal hari ini.');
   }
 
   if (expiry <= entryDate) {
@@ -375,6 +419,8 @@ export async function getBatches() {
   const soldByBatch = {};
 
   sales.forEach((sale) => {
+    if (sale.deleted_at) return;
+
     const id = Number(sale.batch_id);
 
     soldByBatch[id] =
@@ -394,13 +440,72 @@ export async function createBatch(batch) {
   return await createBarangMasuk(batch);
 }
 
+// UBAH DAN HAPUS BARANG MASUK
+// Tanggal barang masuk tidak boleh diubah: yang dikirim selalu tanggal lamanya.
+export async function updateBarangMasuk(barangMasukId, batch) {
+  const {
+    productName,
+    category,
+    stock,
+    price,
+    expiry,
+  } = cleanBatchInput(batch);
+
+  const supplierId = Number(batch.supplier_id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    fail('Supplier wajib dipilih.');
+  }
+
+  const batchNumber = String(batch.batch_number || '').trim();
+
+  if (!batchNumber) {
+    fail('Nomor batch wajib diisi.');
+  }
+
+  const result = await barangMasukRequest(
+    'PATCH',
+    {
+      product_id: batch.product_id || null,
+      product_name: productName,
+      category,
+      batch_number: batchNumber,
+      current_stock: stock,
+      unit_price: price,
+      expiry_date: expiry,
+      received_at: normalizeDate(batch.received_at),
+      supplier_id: supplierId,
+    },
+    `/${barangMasukId}`
+  );
+
+  if (result.success === false) {
+    fail(result.message || 'Barang masuk gagal diubah.');
+  }
+
+  return result.data;
+}
+
+export async function deleteBarangMasuk(barangMasukId) {
+  const result = await barangMasukRequest(
+    'DELETE',
+    null,
+    `/${barangMasukId}`
+  );
+
+  if (result.success === false) {
+    fail(result.message || 'Barang masuk gagal dihapus.');
+  }
+
+  return result.data;
+}
+
 // PENJUALAN - POSTGRESQL
 
 export async function createSale(sale) {
   const batchId = Number(sale.batch_id);
   const quantity = Number(sale.quantity);
-  const soldAt =
-    normalizeDate(sale.sold_at) || todayText();
+  const soldAt = todayText();
 
   if (!Number.isInteger(batchId) || batchId <= 0) {
     fail('Batch tidak valid.');
@@ -492,12 +597,54 @@ export async function getSales() {
       unit_price: Number(sale.unit_price || 0),
       total: Number(sale.total || 0),
       sold_at: toLocalDateText(sale.sold_at),
+      ...auditFields(sale),
     }))
     .sort(
       (a, b) =>
         b.sold_at.localeCompare(a.sold_at) ||
         b.sale_id - a.sale_id
     );
+}
+
+// UBAH DAN HAPUS PENJUALAN
+// Tanggal penjualan tidak ikut dikirim karena tidak boleh diubah.
+export async function updateSale(saleId, sale) {
+  const batchId = Number(sale.batch_id);
+  const quantity = Number(sale.quantity);
+
+  if (!Number.isInteger(batchId) || batchId <= 0) {
+    fail('Batch tidak valid.');
+  }
+
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    fail('Jumlah terjual tidak valid.');
+  }
+
+  const result = await penjualanRequest(
+    'PATCH',
+    { batch_id: batchId, quantity },
+    `/${saleId}`
+  );
+
+  if (result.success === false) {
+    fail(result.message || 'Penjualan gagal diubah.');
+  }
+
+  return result.data;
+}
+
+export async function deleteSale(saleId) {
+  const result = await penjualanRequest(
+    'DELETE',
+    null,
+    `/${saleId}`
+  );
+
+  if (result.success === false) {
+    fail(result.message || 'Penjualan gagal dihapus.');
+  }
+
+  return result.data;
 }
 
 // SUPPLIER - POSTGRESQL

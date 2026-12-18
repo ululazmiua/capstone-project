@@ -4,10 +4,14 @@ import {
   createBatch,
   createSale,
   createSupplier,
+  deleteBarangMasuk,
+  deleteSale,
   deleteSupplier,
   getBatches,
   getKaryawan,
   getSuppliers,
+  updateBarangMasuk,
+  updateSale,
   updateSupplier,
 } from './api.js'
 import Batch from './pages/Batch.jsx'
@@ -19,6 +23,7 @@ import Login from './pages/Login.jsx'
 import Register from './pages/Register'
 import Landing from './pages/Landing.jsx'
 import AdminBarangMasuk from './pages/admin/BarangMasuk.jsx'
+import AdminPenjualan from './pages/admin/Penjualan.jsx'
 import AdminSupplier from './pages/admin/Supplier.jsx'
 import AdminKaryawan from './pages/admin/Karyawan.jsx'
 import ProtectedRoute from './routes/ProtectedRoute.jsx'
@@ -36,6 +41,7 @@ const KARYAWAN_MENU = [
 
 const ADMIN_MENU = [
   ['dashboard', 'Dashboard', 'M4 6h6v6H4z M14 6h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z'],
+  ['penjualan', 'Penjualan', 'M4 19V5 M4 19h17 M8 15l4-4 3 2 6-7'],
   ['stok-batch', 'Stok & Batch', 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z M12 12l8-4.5 M12 12v9 M12 12 4 7.5'],
   ['barang-masuk', 'Barang Masuk', 'M12 5v14 M5 12h14 M4 4h16v16H4z'],
   ['supplier', 'Supplier', 'M3 20h18 M5 20V8l7-5 7 5v12 M9 20v-6h6v6 M8 9h.01 M16 9h.01'],
@@ -183,6 +189,12 @@ export default function App() {
     [data, suppliers]
   )
 
+  // Batch yang sudah dihapus tetap ada di riwayat, tetapi tidak dihitung sebagai stok.
+  const activeBatches = useMemo(
+    () => batchesView.filter((batch) => !batch.deleted),
+    [batchesView]
+  )
+
   const receiveGoods = async (receipt) => {
     const receiptWithSupplier = {
       ...receipt,
@@ -207,6 +219,40 @@ export default function App() {
       )
     )
     say('Penjualan berhasil dicatat dan stok diperbarui.')
+  }
+
+  // Setelah mengubah atau menghapus, data dimuat ulang agar stok dan jejaknya sesuai server.
+  const refreshBatches = async () => {
+    try {
+      setData(await getBatches())
+      setState('ok')
+    } catch {
+      setState('error')
+    }
+  }
+
+  const editBarangMasuk = async (barangMasukId, receipt) => {
+    await updateBarangMasuk(barangMasukId, receipt)
+    await refreshBatches()
+    say('Perubahan barang masuk berhasil disimpan.')
+  }
+
+  const removeBarangMasuk = async (barangMasukId) => {
+    await deleteBarangMasuk(barangMasukId)
+    await refreshBatches()
+    say('Barang masuk berhasil dihapus.')
+  }
+
+  const editSale = async (saleId, sale) => {
+    await updateSale(saleId, sale)
+    await refreshBatches()
+    say('Perubahan penjualan berhasil disimpan.')
+  }
+
+  const removeSale = async (saleId) => {
+    await deleteSale(saleId)
+    await refreshBatches()
+    say('Penjualan berhasil dihapus dan stok dikembalikan.')
   }
 
   const saveSupplier = async (supplier, existing) => {
@@ -308,8 +354,9 @@ export default function App() {
             }
           >
             <Route index element={<Navigate to="dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard data={batchesView} state={state} />} />
-            <Route path="stok-batch" element={<Batch data={batchesView} />} />
+            <Route path="dashboard" element={<Dashboard data={activeBatches} state={state} />} />
+            <Route path="penjualan" element={<AdminPenjualan />} />
+            <Route path="stok-batch" element={<Batch data={activeBatches} />} />
             <Route path="barang-masuk" element={<AdminBarangMasuk data={batchesView} />} />
             <Route
               path="supplier"
@@ -343,9 +390,19 @@ export default function App() {
             }
           >
             <Route index element={<Navigate to="dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard data={batchesView} state={state} />} />
-            <Route path="penjualan" element={<Penjualan data={batchesView} onRecordSale={recordSale} />} />
-            <Route path="stok-batch" element={<Batch data={batchesView} />} />
+            <Route path="dashboard" element={<Dashboard data={activeBatches} state={state} />} />
+            <Route
+              path="penjualan"
+              element={
+                <Penjualan
+                  data={batchesView}
+                  onRecordSale={recordSale}
+                  onUpdateSale={editSale}
+                  onDeleteSale={removeSale}
+                />
+              }
+            />
+            <Route path="stok-batch" element={<Batch data={activeBatches} />} />
             <Route
               path="barang-masuk"
               element={
@@ -353,6 +410,8 @@ export default function App() {
                   data={batchesView}
                   suppliers={suppliers}
                   onSubmit={receiveGoods}
+                  onUpdate={editBarangMasuk}
+                  onDelete={removeBarangMasuk}
                   onGoToSuppliers={() => navigate('/karyawan/supplier')}
                 />
               }

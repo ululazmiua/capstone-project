@@ -24,3 +24,28 @@ export function Metric({ label, value, tone = 'blue', detail }) {
     </article>
   )
 }
+
+// Kolom status di riwayat admin: Normal, Diubah, atau Dihapus.
+export function RowStatus({ row }) {
+  if (row.deleted) {
+    return (
+      <span className="inline-block whitespace-nowrap rounded-full bg-[#a43e32] px-2.5 py-0.5 text-[11px] font-bold text-white">
+        Dihapus
+      </span>
+    )
+  }
+
+  if (row.edits?.length) {
+    return (
+      <span className="inline-block whitespace-nowrap rounded-full bg-[#fff5df] px-2.5 py-0.5 text-[11px] font-bold text-[#8a641f]">
+        Diubah {row.edits.length}x
+      </span>
+    )
+  }
+
+  return (
+    <span className="inline-block whitespace-nowrap rounded-full bg-[#eef4f0] px-2.5 py-0.5 text-[11px] font-semibold text-[#52685f]">
+      Normal
+    </span>
+  )
+}
