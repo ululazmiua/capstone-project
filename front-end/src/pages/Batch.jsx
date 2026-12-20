@@ -376,10 +376,10 @@ export default function Batch({ data = [] }) {
             Tidak ada batch yang cocok. Ubah kata kunci atau filter.
           </p>
         ) : (
-          <table className="w-full min-w-[1100px] table-fixed border-collapse">
+          <table className="w-full min-w-[1040px] table-fixed border-collapse">
             <colgroup>
               <col />
-              {[110, 115, 85, 75, 100, 95, 105, 115, 100].map((lebar, i) => (
+              {[105, 115, 75, 70, 95, 95, 100, 128, 98].map((lebar, i) => (
                 <col key={i} style={{ width: `${lebar}px` }} />
               ))}
             </colgroup>

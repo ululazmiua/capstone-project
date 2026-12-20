@@ -208,7 +208,7 @@ export default function Dashboard({ data = [], state = 'ok' }) {
     getSales()
       .then((rows) => {
         if (!active) return
-        setSales(rows)
+        setSales(rows.filter((sale) => !sale.deleted))
         setSalesState('ok')
       })
       .catch(() => {

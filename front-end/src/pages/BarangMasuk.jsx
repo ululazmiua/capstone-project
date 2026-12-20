@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getBarangMasuk } from '../api.js'
 import { CATEGORIES, fmtDate, rp } from '../util.js'
+import {
+  AuditNote,
+  Dialog,
+  RowActions,
+  StatusBadge,
+  canChangeToday,
+  deletedRowClass,
+  deletedTextClass,
+} from '../components/Jejak.jsx'
 
 const controlClass =
   'mt-1 w-full rounded-[10px] border border-[#dfe7e1] bg-white px-3 py-2.5 text-sm text-[#19352e] outline-none focus:border-[#7eae96] focus:shadow-[0_0_0_3px_rgba(23,115,91,0.1)]'
@@ -287,8 +296,8 @@ function ReceiptForm({
       return
     }
 
-    if (form.received_at > today()) {
-      setMessage('Tanggal tidak boleh lebih dari hari ini.')
+    if (form.received_at !== today()) {
+      setMessage('Halaman sudah berganti hari. Tutup form ini lalu buka lagi.')
       return
     }
 
@@ -566,15 +575,17 @@ function ReceiptForm({
           </label>
 
           <label className="text-xs font-semibold text-[#52685f]">
-            Tanggal *
+            Tanggal
             <input
-              className={controlClass}
-              type="date"
-              max={today()}
-              value={form.received_at}
-              onChange={set('received_at')}
-              required
+              className={`${lockedClass} mt-1 text-[#52685f]`}
+              type="text"
+              value={`Hari ini · ${fmtDate(form.received_at)}`}
+              readOnly
+              aria-label="Tanggal barang masuk"
             />
+            <span className="mt-1 block font-normal text-[#788984]">
+              Otomatis tanggal hari ini, tidak bisa diganti.
+            </span>
           </label>
 
           <label className="text-xs font-semibold text-[#52685f]">
@@ -668,13 +679,410 @@ function ReceiptForm({
   )
 }
 
+// Form ubah barang masuk. Tanggal tidak bisa diganti; nomor batch dibuat ulang
+// otomatis jika produk diganti ke nama dengan awalan berbeda.
+function EditReceiptForm({ batch, products, suppliers, batchNumbers, onClose, onSave }) {
+  const currentProduct = products.find(
+    (product) => String(product.product_id) === String(batch.product_id)
+  )
+  const [productQuery, setProductQuery] = useState(
+    currentProduct?.label || batch.product_name || ''
+  )
+  const [newCategory, setNewCategory] = useState(batch.category || '')
+  const [stockText, setStockText] = useState(String(batch.initial_stock ?? ''))
+  const [priceText, setPriceText] = useState(String(batch.unit_price ?? ''))
+  const [expiry, setExpiry] = useState(batch.expiry_date || '')
+  const [supplierId, setSupplierId] = useState(
+    batch.supplier_id === null || batch.supplier_id === undefined ? '' : String(batch.supplier_id)
+  )
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState(null)
+
+  const soldQuantity = Math.max(
+    0,
+    Number(batch.initial_stock || 0) - Number(batch.current_stock || 0)
+  )
+
+  const keyword = productQuery.trim().toLowerCase()
+  const matchedProduct = keyword
+    ? products.find((item) => item.label.toLowerCase() === keyword) ||
+      products.find((item) => item.product_name.toLowerCase() === keyword) ||
+      null
+    : null
+  const isNewName = Boolean(keyword) && !matchedProduct
+  const productName = matchedProduct ? matchedProduct.product_name : productQuery.trim()
+  const category = matchedProduct ? matchedProduct.category : newCategory
+
+  const originalHead = batchHeadText(batch.product_name, batch.entry_date)
+  const head = batchHeadText(productName, batch.entry_date)
+  const otherNumbers = useMemo(
+    () => batchNumbers.filter((value) => value !== batch.batch_number),
+    [batchNumbers, batch.batch_number]
+  )
+  const batchNumber =
+    head && head === originalHead
+      ? batch.batch_number
+      : nextBatchNumber(head, otherNumbers)
+  const batchChanged = Boolean(batchNumber) && batchNumber !== batch.batch_number
+
+  const submit = async (event) => {
+    event.preventDefault()
+    if (saving) return
+
+    const stock = Number(stockText)
+    const price = Number(priceText)
+
+    if (!productName) {
+      setMessage('Nama produk wajib diisi.')
+      return
+    }
+
+    if (isNewName && !category) {
+      setMessage('Pilih kategori untuk produk baru ini.')
+      return
+    }
+
+    if (!batchNumber) {
+      setMessage('Nomor batch belum bisa dibuat. Produk harus diawali huruf atau angka.')
+      return
+    }
+
+    if (!stockText || !Number.isInteger(stock) || stock < 1) {
+      setMessage('Jumlah harus berupa bilangan bulat minimal 1.')
+      return
+    }
+
+    if (stock < soldQuantity) {
+      setMessage(
+        `Gagal mengubah. ${soldQuantity} unit dari batch ini sudah terjual, jadi jumlah tidak boleh kurang dari ${soldQuantity}.`
+      )
+      return
+    }
+
+    if (priceText === '' || !Number.isFinite(price) || price < 0) {
+      setMessage('Harga satuan harus berupa angka nol atau lebih.')
+      return
+    }
+
+    if (!expiry || expiry <= batch.entry_date) {
+      setMessage('Kedaluwarsa harus setelah tanggal barang masuk.')
+      return
+    }
+
+    if (!supplierId) {
+      setMessage('Pilih supplier yang valid terlebih dahulu.')
+      return
+    }
+
+    setSaving(true)
+    setMessage(null)
+
+    try {
+      await onSave(batch.barang_masuk_id, {
+        product_id: matchedProduct ? matchedProduct.product_id : null,
+        product_name: productName,
+        category,
+        batch_number: batchNumber,
+        current_stock: stock,
+        unit_price: price,
+        expiry_date: expiry,
+        received_at: batch.entry_date,
+        supplier_id: Number(supplierId),
+      })
+      onClose()
+    } catch (error) {
+      setMessage(error.message || 'Barang masuk gagal diubah. Coba lagi.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog title="Ubah barang masuk" onClose={onClose} busy={saving} labelledBy="edit-receipt-title" wide>
+      <form onSubmit={submit} className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+        <p className="-mt-2 text-xs text-[#788984] sm:col-span-2">
+          Hanya bisa diubah hari ini, sampai pukul 23.59.
+        </p>
+
+        <label className="text-xs font-semibold text-[#52685f] sm:col-span-2">
+          Produk *
+          <input
+            className={controlClass}
+            type="text"
+            list="edit-product-options"
+            value={productQuery}
+            onChange={(event) => {
+              setProductQuery(event.target.value)
+              setMessage(null)
+            }}
+            required
+            autoComplete="off"
+            maxLength={150}
+          />
+          <datalist id="edit-product-options">
+            {products.map((product) => (
+              <option key={String(product.product_id)} value={product.label}>
+                {product.category}
+              </option>
+            ))}
+          </datalist>
+          {isNewName && (
+            <span className="mt-1 block font-normal text-[#788984]">
+              Nama ini belum terdaftar dan akan disimpan sebagai produk baru.
+            </span>
+          )}
+        </label>
+
+        {isNewName ? (
+          <label className="text-xs font-semibold text-[#52685f]">
+            Kategori *
+            <select
+              className={controlClass}
+              value={newCategory}
+              onChange={(event) => setNewCategory(event.target.value)}
+              required
+            >
+              <option value="">Pilih kategori</option>
+              {CATEGORIES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label className="text-xs font-semibold text-[#52685f]">
+            Kategori
+            <span className="relative mt-1 block">
+              <input
+                className={`${lockedClass} ${category ? 'pr-24' : ''} text-[#52685f]`}
+                type="text"
+                value={category}
+                readOnly
+                aria-label="Kategori produk"
+              />
+              {category && <AutoBadge />}
+            </span>
+          </label>
+        )}
+
+        <div className="text-xs font-semibold text-[#52685f]">
+          <label htmlFor="edit-batch-number">Batch</label>
+          <span className="relative mt-1 block">
+            <input
+              id="edit-batch-number"
+              className={`${lockedClass} pr-24 font-bold tracking-wide text-[#19352e]`}
+              type="text"
+              value={batchNumber}
+              readOnly
+            />
+            {batchNumber && <AutoBadge />}
+          </span>
+          <span className="mt-1 block font-normal text-[#788984]">
+            {batchChanged
+              ? `Dibuat ulang karena produk diganti (sebelumnya ${batch.batch_number}).`
+              : 'Ikut dibuat ulang jika produk diganti.'}
+          </span>
+        </div>
+
+        <label className="text-xs font-semibold text-[#52685f]">
+          Jumlah *
+          <input
+            className={controlClass}
+            type="number"
+            min="1"
+            step="1"
+            value={stockText}
+            onChange={(event) => {
+              setStockText(event.target.value)
+              setMessage(null)
+            }}
+            required
+          />
+          {soldQuantity > 0 && (
+            <span className="mt-1 block font-normal text-[#788984]">
+              Minimal {soldQuantity} (sudah terjual).
+            </span>
+          )}
+        </label>
+
+        <label className="text-xs font-semibold text-[#52685f]">
+          Harga satuan *
+          <input
+            className={controlClass}
+            type="number"
+            min="0"
+            step="1"
+            value={priceText}
+            onChange={(event) => {
+              setPriceText(event.target.value)
+              setMessage(null)
+            }}
+            required
+          />
+        </label>
+
+        <label className="text-xs font-semibold text-[#52685f]">
+          Tanggal
+          <input
+            className={`${lockedClass} mt-1 text-[#52685f]`}
+            type="text"
+            value={batch.entry_date ? fmtDate(batch.entry_date) : '—'}
+            readOnly
+            aria-label="Tanggal barang masuk"
+          />
+          <span className="mt-1 block font-normal text-[#788984]">Tanggal tidak bisa diubah.</span>
+        </label>
+
+        <label className="text-xs font-semibold text-[#52685f]">
+          Kedaluwarsa *
+          <input
+            className={controlClass}
+            type="date"
+            min={batch.entry_date}
+            value={expiry}
+            onChange={(event) => {
+              setExpiry(event.target.value)
+              setMessage(null)
+            }}
+            required
+          />
+        </label>
+
+        <label className="text-xs font-semibold text-[#52685f] sm:col-span-2">
+          Supplier *
+          <select
+            className={controlClass}
+            value={supplierId}
+            onChange={(event) => {
+              setSupplierId(event.target.value)
+              setMessage(null)
+            }}
+            required
+          >
+            <option value="" disabled>
+              Pilih supplier
+            </option>
+            {suppliers.map((supplier) => {
+              const id = getSupplierId(supplier)
+              return (
+                <option key={String(id ?? supplier.name)} value={String(id ?? '')} disabled={id == null}>
+                  {supplier.name}
+                </option>
+              )
+            })}
+          </select>
+        </label>
+
+        {message && (
+          <p className="rounded-lg bg-[#fbeae7] px-3 py-2.5 text-sm text-[#a43e32] sm:col-span-2" role="alert">
+            {message}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-[#edf0ed] pt-4 sm:col-span-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-lg border border-[#dfe7e1] px-4 py-2.5 text-sm font-semibold text-[#486158] disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-[#104b6b] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#0b3c56] disabled:cursor-wait disabled:opacity-60"
+          >
+            {saving ? 'Menyimpan…' : 'Simpan perubahan'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+// Konfirmasi hapus barang masuk. Batch yang sudah terjual tidak bisa dihapus.
+function DeleteReceiptDialog({ batch, onClose, onConfirm }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+  const soldQuantity = Math.max(
+    0,
+    Number(batch.initial_stock || 0) - Number(batch.current_stock || 0)
+  )
+  const blocked = soldQuantity > 0
+
+  const confirm = async () => {
+    if (busy) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      await onConfirm(batch.barang_masuk_id)
+      onClose()
+    } catch (error) {
+      setMessage(error.message || 'Barang masuk gagal dihapus. Coba lagi.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title="Hapus barang masuk ini?" onClose={onClose} busy={busy} labelledBy="delete-receipt-title">
+      <p className="text-sm text-[#52685f]">
+        <b className="font-semibold text-[#19352e]">{batch.product_name}</b> ·{' '}
+        {batch.batch_number || batch.batch_id} · {Number(batch.initial_stock || 0).toLocaleString('id-ID')} unit
+      </p>
+
+      {blocked ? (
+        <p className="mt-4 rounded-lg bg-[#fbeae7] px-3 py-2.5 text-sm text-[#a43e32]" role="alert">
+          Gagal menghapus. Batch ini sudah terjual {soldQuantity} unit, sehingga stok akan menjadi minus.
+        </p>
+      ) : (
+        <p className="mt-3 text-xs leading-relaxed text-[#788984]">
+          Batch ini tidak lagi dihitung sebagai stok. Data tetap tampil di riwayat dengan tanda merah, beserta nama
+          yang menghapus dan waktunya.
+        </p>
+      )}
+
+      {message && (
+        <p className="mt-4 rounded-lg bg-[#fbeae7] px-3 py-2.5 text-sm text-[#a43e32]" role="alert">
+          {message}
+        </p>
+      )}
+
+      <div className="mt-5 flex justify-end gap-2 border-t border-[#edf0ed] pt-4">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className="rounded-lg border border-[#dfe7e1] px-4 py-2.5 text-sm font-semibold text-[#486158] disabled:opacity-50"
+        >
+          {blocked ? 'Tutup' : 'Batal'}
+        </button>
+        {!blocked && (
+          <button
+            type="button"
+            onClick={confirm}
+            disabled={busy}
+            className="rounded-lg bg-[#a43e32] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#8d3328] disabled:cursor-wait disabled:opacity-60"
+          >
+            {busy ? 'Menghapus…' : 'Hapus'}
+          </button>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
 export default function BarangMasuk({
   data = [],
   suppliers = [],
   onSubmit,
+  onUpdate,
+  onDelete,
   onGoToSuppliers,
 }) {
   const [formMode, setFormMode] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [savedBatch, setSavedBatch] = useState('')
@@ -751,8 +1159,11 @@ export default function BarangMasuk({
       )
   }, [data, query])
 
+  const activeCount = history.filter((batch) => !batch.deleted).length
+  const deletedCount = history.length - activeCount
   const totalUnits = history.reduce(
-    (total, batch) => total + Number(batch.initial_stock || 0),
+    (total, batch) =>
+      batch.deleted ? total : total + Number(batch.initial_stock || 0),
     0
   )
 
@@ -767,9 +1178,10 @@ export default function BarangMasuk({
     'Harga satuan',
     'Supplier',
     'Kedaluwarsa',
+    'Aksi',
   ]
 
-  const numericHeadings = ['Jumlah', 'Harga satuan']
+  const numericHeadings = ['Jumlah', 'Harga satuan', 'Aksi']
 
   return (
     <>
@@ -818,8 +1230,10 @@ export default function BarangMasuk({
           <div>
             <h3 className="text-[15px] font-bold">Riwayat barang masuk</h3>
             <p className="mt-1 text-xs text-[#788984]">
-              {history.length.toLocaleString('id-ID')} batch ·{' '}
+              {activeCount.toLocaleString('id-ID')} batch ·{' '}
               {totalUnits.toLocaleString('id-ID')} unit
+              {deletedCount > 0 &&
+                ` · ${deletedCount.toLocaleString('id-ID')} dihapus`}
             </p>
           </div>
 
@@ -844,13 +1258,18 @@ export default function BarangMasuk({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] border-collapse">
+            <table className="w-full min-w-[960px] table-fixed border-collapse">
+              <colgroup>
+                {[88, null, 128, 118, 64, 106, 110, 96, 96].map((width, index) => (
+                  <col key={index} style={width ? { width: `${width}px` } : undefined} />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
                   {headings.map((heading) => (
                     <th
                       key={heading}
-                      className={`border-b border-[#e6ece7] px-2.5 py-2.5 text-[10px] font-bold uppercase text-[#809089] ${
+                      className={`whitespace-nowrap border-b border-[#e6ece7] px-2 py-2.5 text-[10px] font-bold uppercase tracking-[0.07em] text-[#809089] ${
                         numericHeadings.includes(heading)
                           ? 'text-center'
                           : 'text-left'
@@ -863,45 +1282,66 @@ export default function BarangMasuk({
               </thead>
 
               <tbody>
-                {visibleRows.map((batch) => (
-                  <tr className="hover:bg-[#fafcf9]" key={batch.batch_id}>
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
-                      {batch.entry_date ? fmtDate(batch.entry_date) : '—'}
-                    </td>
+                {visibleRows.map((batch) => {
+                  const strike = batch.deleted ? deletedTextClass : ''
+                  const cell = 'border-b border-[#edf0ed] px-2 py-3 text-xs'
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
-                      <b className="block font-semibold text-[#19352e]">
-                        {batch.product_name}
-                      </b>
-                    </td>
+                  return (
+                    <tr
+                      className={batch.deleted ? deletedRowClass : 'hover:bg-[#fafcf9]'}
+                      key={batch.barang_masuk_id || batch.batch_id}
+                      data-testid="riwayat-barang-masuk"
+                    >
+                      <td className={`${cell} whitespace-nowrap ${strike}`}>
+                        {batch.entry_date ? fmtDate(batch.entry_date) : '—'}
+                      </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
-                      <span className="inline-block whitespace-nowrap rounded-full bg-[#eef4f0] px-2.5 py-0.5 text-[11px] font-semibold text-[#3d5a4e]">
+                      <td className={cell}>
+                        <b className={`block font-semibold text-[#19352e] ${strike}`}>
+                          {batch.product_name}
+                        </b>
+                        {!batch.deleted && <StatusBadge row={batch} />}
+                        <AuditNote row={batch} />
+                      </td>
+
+                      <td className={`${cell} whitespace-nowrap ${strike}`}>
                         {batch.category || '—'}
-                      </span>
-                    </td>
+                      </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
-                      {batch.batch_number || batch.batch_id}
-                    </td>
+                      <td className={`${cell} whitespace-nowrap ${strike}`}>
+                        {batch.batch_number || batch.batch_id}
+                      </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-center text-xs">
-                      {Number(batch.initial_stock || 0).toLocaleString('id-ID')}
-                    </td>
+                      <td className={`${cell} text-center ${strike}`}>
+                        {Number(batch.initial_stock || 0).toLocaleString('id-ID')}
+                      </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-center text-xs">
-                      {rp(batch.unit_price || 0)}
-                    </td>
+                      <td className={`${cell} text-center ${strike}`}>
+                        {rp(batch.unit_price || 0)}
+                      </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
-                      {batch.supplier_name || '—'}
-                    </td>
+                      <td className={`${cell} ${strike}`}>
+                        {batch.supplier_name || '—'}
+                      </td>
 
-                    <td className="border-b border-[#edf0ed] px-2.5 py-3 text-xs">
-                      {batch.expiry_date ? fmtDate(batch.expiry_date) : '—'}
-                    </td>
-                  </tr>
-                ))}
+                      <td className={`${cell} whitespace-nowrap ${strike}`}>
+                        {batch.expiry_date ? fmtDate(batch.expiry_date) : '—'}
+                      </td>
+
+                      <td className={`${cell} text-center`}>
+                        {batch.deleted ? (
+                          <StatusBadge row={batch} />
+                        ) : (
+                          <RowActions
+                            allowed={canChangeToday(batch, batch.entry_date)}
+                            onEdit={() => setEditing(batch)}
+                            onDelete={() => setDeleting(batch)}
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
 
@@ -924,6 +1364,25 @@ export default function BarangMasuk({
           </div>
         )}
       </section>
+
+      {editing && (
+        <EditReceiptForm
+          batch={editing}
+          products={products}
+          suppliers={suppliers}
+          batchNumbers={batchNumbers}
+          onClose={() => setEditing(null)}
+          onSave={onUpdate}
+        />
+      )}
+
+      {deleting && (
+        <DeleteReceiptDialog
+          batch={deleting}
+          onClose={() => setDeleting(null)}
+          onConfirm={onDelete}
+        />
+      )}
 
       {formMode && (
         <ReceiptForm

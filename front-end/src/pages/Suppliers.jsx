@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+import { RowActions } from '../components/Jejak.jsx'
 
 const inputClass =
   'mt-1 w-full rounded-[10px] border border-[#dfe7e1] bg-white px-3 py-2.5 text-sm text-[#19352e] outline-none focus:border-[#7eae96]'
@@ -299,7 +300,9 @@ export default function Suppliers({
                 ].map((heading) => (
                   <th
                     key={heading}
-                    className="border-b border-[#e6ece7] px-2.5 py-2.5 text-left text-[10px] font-bold uppercase text-[#809089]"
+                    className={`border-b border-[#e6ece7] px-2.5 py-2.5 text-[10px] font-bold uppercase text-[#809089] ${
+                      heading === 'Aksi' ? 'text-center' : 'text-left'
+                    }`}
                   >
                     {heading}
                   </th>
@@ -333,12 +336,13 @@ export default function Suppliers({
                     </td>
 
                     {!readOnly && (
-                      <td className="border-b border-[#edf0ed] px-2.5 py-3">
-                        <div className="flex justify-start gap-2">
-                          <button
-                            type="button"
-                            className="rounded-md border border-[#dfe7e1] px-2.5 py-1.5 text-xs font-semibold"
-                            onClick={() => {
+                      <td className="border-b border-[#edf0ed] px-2.5 py-3 text-center">
+                        {deleting === supplierId ? (
+                          <span className="text-xs text-[#788984]">Menghapus…</span>
+                        ) : (
+                          <RowActions
+                            allowed
+                            onEdit={() => {
                               setFormError('')
                               setFormInitial({
                                 ...blankSupplier(),
@@ -346,23 +350,9 @@ export default function Suppliers({
                                 id: supplierId,
                               })
                             }}
-                          >
-                            Ubah
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={deleting === supplierId}
-                            className="rounded-md border border-[#f0d8d3] px-2.5 py-1.5 text-xs font-semibold text-[#a43e32] disabled:opacity-50"
-                            onClick={() =>
-                              remove({ ...supplier, id: supplierId })
-                            }
-                          >
-                            {deleting === supplierId
-                              ? 'Menghapus…'
-                              : 'Hapus'}
-                          </button>
-                        </div>
+                            onDelete={() => remove({ ...supplier, id: supplierId })}
+                          />
+                        )}
                       </td>
                     )}
                   </tr>

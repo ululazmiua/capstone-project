@@ -5,6 +5,130 @@ function fail(message) {
   throw new Error(message);
 }
 
+const TOKEN_STORAGE_KEYS = [
+  'token',
+  'accessToken',
+  'access_token',
+  'authToken',
+  'jwt',
+  'user',
+  'auth',
+  'session',
+];
+
+function extractTokenFromValue(value) {
+  if (!value) {
+    return '';
+  }
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim().replace(/^Bearer\s+/i, '');
+    if (!trimmed) {
+      return '';
+    }
+
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        return extractTokenFromValue(JSON.parse(trimmed));
+      } catch {
+        return '';
+      }
+    }
+
+    return trimmed;
+  }
+
+  if (typeof value === 'object') {
+    const candidates = [
+      value.token,
+      value.accessToken,
+      value.access_token,
+      value.authToken,
+      value.jwt,
+      value.data?.token,
+      value.data?.accessToken,
+      value.data?.access_token,
+      value.user?.token,
+      value.session?.token,
+    ];
+
+    for (const candidate of candidates) {
+      const found = extractTokenFromValue(candidate);
+      if (found) {
+        return found;
+      }
+    }
+  }
+
+  return '';
+}
+
+export function getAuthToken() {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+
+  const storages = [window.localStorage, window.sessionStorage];
+
+  for (const storage of storages) {
+    if (!storage) continue;
+
+    for (const key of TOKEN_STORAGE_KEYS) {
+      const token = extractTokenFromValue(storage.getItem(key));
+      if (token) {
+        return token;
+      }
+    }
+
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key) continue;
+      const token = extractTokenFromValue(storage.getItem(key));
+      if (token) {
+        return token;
+      }
+    }
+  }
+
+  return '';
+}
+
+export function setAuthToken(token) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const clean = extractTokenFromValue(token);
+  if (clean) {
+    window.localStorage.setItem('token', clean);
+  }
+}
+
+export function clearAuthToken() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  for (const key of TOKEN_STORAGE_KEYS) {
+    window.localStorage.removeItem(key);
+    window.sessionStorage.removeItem(key);
+  }
+}
+
+function buildAuthHeaders(extraHeaders = {}) {
+  const token = getAuthToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...extraHeaders,
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  return headers;
+}
+
 function getResponseRows(result, errorMessage) {
   const rows = Array.isArray(result)
     ? result
@@ -170,9 +294,7 @@ async function barangMasukRequest(
     response = await axios({
       url: `${BARANG_MASUK_API}${endpoint}`,
       method,
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAuthHeaders(),
       data: data ?? undefined,
       validateStatus: () => true,
     });
@@ -215,9 +337,7 @@ async function penjualanRequest(
     response = await axios({
       url: `${PENJUALAN_API}${endpoint}`,
       method,
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAuthHeaders(),
       data: data ?? undefined,
       validateStatus: () => true,
     });
@@ -358,6 +478,100 @@ export async function createBarangMasuk(batch) {
   );
 }
 
+export async function updateBarangMasuk(barangMasukId, batch) {
+  const id = Number(barangMasukId);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    fail('ID barang masuk tidak valid.');
+  }
+
+  const {
+    productName,
+    category,
+    stock,
+    price,
+    expiry,
+  } = cleanBatchInput(batch);
+
+  const entryDate = normalizeDate(batch.received_at);
+
+  if (!entryDate) {
+    fail('Tanggal penerimaan wajib diisi.');
+  }
+
+  if (entryDate > todayText()) {
+    fail('Tanggal penerimaan tidak boleh lebih dari hari ini.');
+  }
+
+  if (expiry <= entryDate) {
+    fail(
+      'Tanggal kedaluwarsa harus setelah tanggal penerimaan.'
+    );
+  }
+
+  const supplierId = Number(batch.supplier_id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    fail('Supplier wajib dipilih.');
+  }
+
+  const batchNumber = String(
+    batch.batch_number || ''
+  ).trim();
+
+  if (!batchNumber) {
+    fail('Nomor batch wajib diisi.');
+  }
+
+  const payload = {
+    product_id: batch.product_id || null,
+    product_name: productName,
+    category,
+    batch_number: batchNumber,
+    current_stock: stock,
+    unit_price: price,
+    expiry_date: expiry,
+    received_at: entryDate,
+    supplier_id: supplierId,
+  };
+
+  const result = await barangMasukRequest(
+    'PATCH',
+    payload,
+    `/${id}`
+  );
+
+  if (result.success === false) {
+    throw new Error(
+      result.message || 'Barang masuk gagal diperbarui.'
+    );
+  }
+
+  return result.data || result;
+}
+
+export async function deleteBarangMasuk(barangMasukId) {
+  const id = Number(barangMasukId);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    fail('ID barang masuk tidak valid.');
+  }
+
+  const result = await barangMasukRequest(
+    'DELETE',
+    null,
+    `/${id}`
+  );
+
+  if (result.success === false) {
+    throw new Error(
+      result.message || 'Barang masuk gagal dihapus.'
+    );
+  }
+
+  return result;
+}
+
 
 // BATCH / STOK - POSTGRESQL
 
@@ -452,26 +666,75 @@ export async function createSale(sale) {
   return result.data;
 }
 
+export async function updateSale(saleId, sale) {
+  const id = Number(saleId);
+  const batchId = Number(sale.batch_id);
+  const quantity = Number(sale.quantity);
+  const soldAt = normalizeDate(sale.sold_at) || todayText();
+
+  if (!Number.isInteger(id) || id <= 0) {
+    fail('ID penjualan tidak valid.');
+  }
+
+  if (!Number.isInteger(batchId) || batchId <= 0) {
+    fail('Batch tidak valid.');
+  }
+
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    fail('Jumlah terjual tidak valid.');
+  }
+
+  const payload = {
+    batch_id: batchId,
+    quantity,
+    sold_at: soldAt,
+  };
+
+  const result = await penjualanRequest('PATCH', payload, `/${id}`);
+
+  if (result.success === false) {
+    fail(result.message || 'Penjualan gagal diperbarui.');
+  }
+
+  return result.data || result;
+}
+
+export async function deleteSale(saleId) {
+  const id = Number(saleId);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    fail('ID penjualan tidak valid.');
+  }
+
+  const result = await penjualanRequest('DELETE', null, `/${id}`);
+
+  if (result.success === false) {
+    fail(result.message || 'Penjualan gagal dihapus.');
+  }
+
+  return result;
+}
+
 // Tanggal dari server bisa berupa "YYYY-MM-DD" atau waktu ISO (mis. 2026-12-01T17:00:00.000Z).
 // Diubah ke tanggal kalender lokal agar tidak mundur satu hari.
 function toLocalDateText(value) {
-  const text = String(value || '').trim()
+  const text = String(value || '').trim();
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    return text
+    return text;
   }
 
-  const date = new Date(text)
+  const date = new Date(text);
 
   if (Number.isNaN(date.getTime())) {
-    return ''
+    return '';
   }
 
   return [
     date.getFullYear(),
     String(date.getMonth() + 1).padStart(2, '0'),
     String(date.getDate()).padStart(2, '0'),
-  ].join('-')
+  ].join('-');
 }
 
 // RIWAYAT PENJUALAN - POSTGRESQL
@@ -516,9 +779,7 @@ async function supplierRequest(
     response = await axios({
       url: `${SUPPLIER_API}${id ? `/${id}` : ''}`,
       method,
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAuthHeaders(),
       data: data ?? undefined,
       validateStatus: () => true,
     });
@@ -622,9 +883,7 @@ async function karyawanRequest(
     response = await axios({
       url: `${KARYAWAN_API}${id ? `/${id}` : ''}`,
       method,
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAuthHeaders(),
       data: data ?? undefined,
       validateStatus: () => true,
     });
@@ -806,9 +1065,7 @@ async function authRequest(endpoint, data) {
     response = await axios({
       url: `${AUTH_API}/${endpoint}`,
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAuthHeaders(),
       data: data ?? undefined,
       validateStatus: () => true,
     });
@@ -850,11 +1107,18 @@ export async function loginUser(credentials) {
     fail('Username/email dan password wajib diisi.');
   }
 
-  return await authRequest('login', {
+  const result = await authRequest('login', {
     email: identifier,
     username: identifier,
     password,
   });
+
+  const token = extractTokenFromValue(result);
+  if (token) {
+    setAuthToken(token);
+  }
+
+  return result;
 }
 
 export async function registerUser(data) {
