@@ -131,6 +131,12 @@ async function seedDatabase(pool, data = {}) {
   try {
     await client.query('BEGIN');
 
+    if (data.truncateInventory === true) {
+      await client.query(
+        'TRUNCATE TABLE ai_classifications, sales, barang_masuk, batches, products, suppliers RESTART IDENTITY CASCADE'
+      );
+    }
+
     if (Array.isArray(data.karyawan)) {
       counts.karyawan = 0;
       for (const r of data.karyawan) {
@@ -228,6 +234,18 @@ async function seedDatabase(pool, data = {}) {
       }
       await resetSequence(client, 'chat_messages', 'id');
     }
+
+    const checkRes = await client.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM suppliers) AS jml_supplier,
+        (SELECT COUNT(*)::int FROM products) AS jml_produk,
+        (SELECT COUNT(*)::int FROM batches) AS jml_batch,
+        (SELECT COUNT(*)::int FROM barang_masuk) AS jml_barang_masuk,
+        (SELECT COUNT(*)::int FROM sales) AS jml_sales,
+        (SELECT COUNT(*)::int FROM karyawan) AS jml_karyawan,
+        (SELECT (COALESCE(SUM(b.initial_stock - b.current_stock), 0) - COALESCE((SELECT SUM(s.quantity) FROM sales s), 0))::int FROM batches b) AS selisih_stok
+    `);
+    counts.summary = checkRes.rows[0];
 
     await client.query('COMMIT');
     return counts;
