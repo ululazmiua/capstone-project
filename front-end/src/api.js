@@ -1,3 +1,4 @@
+
 import axios from 'axios';
 
 // UTILITAS
@@ -155,7 +156,6 @@ function todayText() {
   ].join('-');
 }
 
-
 // TANGGAL DAN STATUS KEDALUWARSA
 function normalizeDate(value) {
   if (value === null || value === undefined || value === '') {
@@ -234,7 +234,6 @@ function expiryInfo(expiryDate, stock) {
   };
 }
 
-
 // VALIDASI INPUT BARANG MASUK
 function cleanBatchInput(batch) {
   const productName = String(
@@ -278,7 +277,6 @@ function cleanBatchInput(batch) {
   };
 }
 
-
 // HELPER REQUEST BARANG MASUK
 const BARANG_MASUK_API =
   'http://127.0.0.1:5000/api/barangmasuk';
@@ -321,7 +319,6 @@ async function barangMasukRequest(
   return result;
 }
 
-
 // HELPER REQUEST PENJUALAN
 const PENJUALAN_API =
   'http://127.0.0.1:5000/api/penjualan';
@@ -363,7 +360,6 @@ async function penjualanRequest(
 
   return result;
 }
-
 
 // BARANG MASUK - POSTGRESQL
 export async function getBarangMasuk() {
@@ -572,9 +568,7 @@ export async function deleteBarangMasuk(barangMasukId) {
   return result;
 }
 
-
 // BATCH / STOK - POSTGRESQL
-
 export async function getBatches() {
   const [batches, salesResult] = await Promise.all([
     getBarangMasuk(),
@@ -603,13 +597,11 @@ export async function getBatches() {
   }));
 }
 
-
 export async function createBatch(batch) {
   return await createBarangMasuk(batch);
 }
 
 // PENJUALAN - POSTGRESQL
-
 export async function createSale(sale) {
   const batchId = Number(sale.batch_id);
   const quantity = Number(sale.quantity);
@@ -715,7 +707,7 @@ export async function deleteSale(saleId) {
   return result;
 }
 
-// Tanggal dari server bisa berupa "YYYY-MM-DD" atau waktu ISO (mis. 2026-12-01T17:00:00.000Z).
+// Tanggal dari server bisa berupa "YYYY-MM-DD" atau waktu ISO.
 // Diubah ke tanggal kalender lokal agar tidak mundur satu hari.
 function toLocalDateText(value) {
   const text = String(value || '').trim();
@@ -764,7 +756,6 @@ export async function getSales() {
 }
 
 // SUPPLIER - POSTGRESQL
-
 const SUPPLIER_API =
   'http://127.0.0.1:5000/api/suppliers';
 
@@ -773,11 +764,16 @@ async function supplierRequest(
   data = null,
   id = ''
 ) {
+  const endpoint =
+    id !== null && id !== undefined && String(id).trim() !== ''
+      ? `/${encodeURIComponent(String(id).trim())}`
+      : '';
+
   let response;
 
   try {
     response = await axios({
-      url: `${SUPPLIER_API}${id ? `/${id}` : ''}`,
+      url: `${SUPPLIER_API}${endpoint}`,
       method,
       headers: buildAuthHeaders(),
       data: data ?? undefined,
@@ -799,11 +795,45 @@ async function supplierRequest(
     throw new Error(
       result.message ||
       result.error ||
-      'Permintaan data supplier gagal.'
+      `Permintaan supplier gagal (HTTP ${response.status}).`
     );
   }
 
   return result;
+}
+
+function formatSupplier(item) {
+  if (!item) {
+    return item;
+  }
+
+  const id = item.supplier_id ?? item.id;
+
+  return {
+    ...item,
+    id: id === null || id === undefined ? null : Number(id),
+    supplier_id:
+      id === null || id === undefined ? null : Number(id),
+    name: item.name || '',
+    email: item.email || '',
+    phone: item.phone || '',
+    address: item.address || '',
+  };
+}
+
+function getSupplierId(value) {
+  const rawId =
+    value && typeof value === 'object'
+      ? value.supplier_id ?? value.id
+      : value;
+
+  const id = Number(rawId);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    fail('ID supplier tidak valid.');
+  }
+
+  return id;
 }
 
 export async function getSuppliers() {
@@ -814,61 +844,96 @@ export async function getSuppliers() {
     'Format data supplier dari server tidak valid.'
   );
 
-  return rows;
+  return rows.map(formatSupplier);
 }
 
 export async function createSupplier(supplier) {
-  const name = String(
-    supplier.name || ''
-  ).trim();
+  const name = String(supplier?.name || '').trim();
 
   if (!name) {
     fail('Nama supplier wajib diisi.');
   }
 
-  return await supplierRequest('POST', {
+  const payload = {
     name,
     phone: String(supplier.phone || '').trim(),
     email: String(supplier.email || '').trim(),
     address: String(supplier.address || '').trim(),
-  });
+  };
+
+  const result = await supplierRequest('POST', payload);
+
+  if (result.success === false) {
+    fail(result.message || 'Supplier gagal ditambahkan.');
+  }
+
+  return formatSupplier(result.data || result);
 }
 
 export async function updateSupplier(
   supplierId,
   supplier
 ) {
-  const name = String(
-    supplier.name || ''
-  ).trim();
+  // Mendukung pemanggilan dengan ID atau objek supplier.
+  const supplierData =
+    supplier ||
+    (supplierId && typeof supplierId === 'object'
+      ? supplierId
+      : null);
+
+  if (!supplierData || typeof supplierData !== 'object') {
+    fail('Data supplier untuk diperbarui tidak valid.');
+  }
+
+  const id = getSupplierId(
+    supplierId && typeof supplierId === 'object'
+      ? supplierId
+      : supplierId ?? supplierData
+  );
+
+  const name = String(supplierData.name || '').trim();
 
   if (!name) {
     fail('Nama supplier wajib diisi.');
   }
 
-  return await supplierRequest(
+  const payload = {
+    name,
+    phone: String(supplierData.phone || '').trim(),
+    email: String(supplierData.email || '').trim(),
+    address: String(supplierData.address || '').trim(),
+  };
+
+  const result = await supplierRequest(
     'PATCH',
-    {
-      name,
-      phone: String(supplier.phone || '').trim(),
-      email: String(supplier.email || '').trim(),
-      address: String(supplier.address || '').trim(),
-    },
-    supplierId
+    payload,
+    id
   );
+
+  if (result.success === false) {
+    fail(result.message || 'Supplier gagal diperbarui.');
+  }
+
+  return formatSupplier(result.data || result);
 }
 
 export async function deleteSupplier(supplierId) {
-  return await supplierRequest(
+  const id = getSupplierId(supplierId);
+
+  const result = await supplierRequest(
     'DELETE',
     null,
-    supplierId
+    id
   );
+
+  if (result.success === false) {
+    fail(result.message || 'Supplier gagal dihapus.');
+  }
+
+  return result;
 }
 
-
 // KARYAWAN DAN ADMIN - POSTGRESQL
-
 const KARYAWAN_API =
   'http://127.0.0.1:5000/api/karyawan';
 
@@ -1052,9 +1117,7 @@ export async function deleteKaryawan(karyawanId) {
   );
 }
 
-
 // LOGIN DAN PENDAFTARAN
-
 const AUTH_API =
   'http://127.0.0.1:5000/api/auth';
 
