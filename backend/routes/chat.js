@@ -8,7 +8,7 @@ const router = express.Router();
 
 const AI_CHAT_URL =
   process.env.AI_CHAT_URL ||
-  'http://127.0.0.1:5001/api/v1/chat';
+  `${(process.env.AI_API_URL || 'http://127.0.0.1:5001').replace(/\/$/, '')}/api/v1/chat`;
 
 const AI_TIMEOUT = Number(process.env.AI_TIMEOUT || 90000);
 const BATAS_PESAN = 500;

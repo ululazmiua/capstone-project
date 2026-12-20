@@ -214,7 +214,7 @@ export default function Batch({ data = [] }) {
 
     try {
       const response = await axios.post(
-        `http://127.0.0.1:5000/api/prediksi/${encodeURIComponent(batchId)}/rekomendasi`,
+        `${(import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000').replace(/\/$/, '')}/api/prediksi/${encodeURIComponent(batchId)}/rekomendasi`,
         {},
         { timeout: 150000 }
       )

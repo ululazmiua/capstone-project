@@ -1,13 +1,13 @@
 const express = require('express');
 const Joi = require('joi');
 const pool = require('../db');
-const { syncStockCsv } = require('../csvStock');
+const { syncStockToAi } = require('../aiStockSync');
 
 const router = express.Router();
 
 async function syncCsvAfterChange() {
   try {
-    await syncStockCsv(pool);
+    await syncStockToAi(pool);
   } catch (error) {
     console.error('Sinkronisasi CSV stok gagal:', error);
   }

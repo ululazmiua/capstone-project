@@ -3,16 +3,16 @@ const express = require('express');
 const Joi = require('joi');
 const jwt = require('jsonwebtoken');
 const pool = require('../db');
-const { syncStockCsv } = require('../csvStock');
+const { syncStockToAi } = require('../aiStockSync');
 
 const router = express.Router();
 
-async function syncCsvAfterCommit() {
+async function syncAiAfterCommit() {
     try {
-        await syncStockCsv(pool);
+        await syncStockToAi(pool);
         return null;
     } catch (error) {
-        console.error('Sinkronisasi CSV stok gagal:', error);
+        console.error('Sinkronisasi stok ke backend AI gagal:', error);
         return error.message;
     }
 }
@@ -368,12 +368,12 @@ router.post('/', hanyaKaryawan, async (req, res) => {
         );
 
         await client.query('COMMIT');
-        const csvWarning = await syncCsvAfterCommit();
+        const aiWarning = await syncAiAfterCommit();
 
         res.status(201).json({
             success: true,
             message: 'Data penjualan berhasil ditambahkan.',
-            ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
+            ...(aiWarning ? { ai_sync_warning: `Data tersimpan, tetapi stok gagal dikirim ke backend AI: ${aiWarning}` } : {}),
             data: row.rows[0]
         });
     } catch (error) {
@@ -601,12 +601,12 @@ router.patch('/:id', hanyaKaryawan, async (req, res) => {
         );
 
         await client.query('COMMIT');
-        const csvWarning = await syncCsvAfterCommit();
+        const aiWarning = await syncAiAfterCommit();
 
         res.json({
             success: true,
             message: 'Data penjualan berhasil diperbarui.',
-            ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
+            ...(aiWarning ? { ai_sync_warning: `Data tersimpan, tetapi stok gagal dikirim ke backend AI: ${aiWarning}` } : {}),
             data: row.rows[0]
         });
     } catch (error) {
@@ -693,12 +693,12 @@ router.delete('/:id', hanyaKaryawan, async (req, res) => {
         );
 
         await client.query('COMMIT');
-        const csvWarning = await syncCsvAfterCommit();
+        const aiWarning = await syncAiAfterCommit();
 
         res.json({
             success: true,
             message: 'Data penjualan berhasil dihapus.',
-            ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {})
+            ...(aiWarning ? { ai_sync_warning: `Data tersimpan, tetapi stok gagal dikirim ke backend AI: ${aiWarning}` } : {})
         });
     } catch (error) {
         await client.query('ROLLBACK');

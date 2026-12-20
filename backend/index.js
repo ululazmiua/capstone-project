@@ -2,15 +2,13 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const pool = require('./db');
-const { ensureStockCsv } = require('./csvStock');
+const { syncStockToAi } = require('./aiStockSync');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-ensureStockCsv();
-
 // MIDDLEWARE
 app.use(cors({
-  origin: 'http://localhost:5173',
+  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
 }));
 
 app.use(express.json());
@@ -65,7 +63,31 @@ app.use('/api/prediksi', require('./routes/prediksi'));
 // ROUTE CHAT AI
 app.use('/api/chat', require('./routes/chat'));
 
-// MENJALANKAN SERVER
-app.listen(PORT, () => {
-  console.log(`Server berjalan di http://localhost:${PORT}`);
+app.post('/api/stock/sync', async (req, res) => {
+  if (
+    process.env.INTERNAL_SYNC_SECRET &&
+    req.get('X-Internal-Sync-Token') !== process.env.INTERNAL_SYNC_SECRET
+  ) {
+    return res.status(401).json({ success: false, message: 'Unauthorized.' });
+  }
+
+  try {
+    const data = await syncStockToAi(pool);
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(502).json({ success: false, message: error.message });
+  }
 });
+
+// Sinkronisasi awal setiap kali proses backend system start/cold start.
+syncStockToAi(pool).catch((error) => {
+  console.error('Sinkronisasi stok awal ke backend AI gagal:', error.message);
+});
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Server berjalan di http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;

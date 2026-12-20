@@ -4,8 +4,9 @@ const pool = require('../db');
 
 const router = express.Router();
 
-const RECOMMEND_URL = 'http://127.0.0.1:5001/api/v1/recommend';
-const PREDICT_URL = 'http://127.0.0.1:5001/api/v1/predict';
+const AI_API_URL = (process.env.AI_API_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const RECOMMEND_URL = `${AI_API_URL}/api/v1/recommend`;
+const PREDICT_URL = `${AI_API_URL}/api/v1/predict`;
 
 const MODEL_NAME = 'Random Forest';
 const AI_TIMEOUT = 15000;

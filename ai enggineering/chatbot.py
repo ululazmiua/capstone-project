@@ -8,8 +8,12 @@ import pandas as pd
 from rekomendasi import LayananAIError, panggil_gemini
 
 FOLDER = os.path.dirname(os.path.abspath(__file__))
-DATA_DEFAULT = os.environ.get(
-    "CHATBOT_DATA", os.path.join(FOLDER, "datasets", "data_sintesis_stok_petshop.csv"))
+if os.environ.get("CHATBOT_DATA"):
+    DATA_DEFAULT = os.environ["CHATBOT_DATA"]
+elif os.environ.get("VERCEL"):
+    DATA_DEFAULT = "/tmp/data_sintesis_stok_petshop.csv"
+else:
+    DATA_DEFAULT = os.path.join(FOLDER, "datasets", "data_sintesis_stok_petshop.csv")
 
 BATAS_PESAN = 500          # panjang maksimal pesan (karakter)
 BATAS_BARIS = 10           # jumlah baris maksimal yang ditampilkan

@@ -1,6 +1,8 @@
 
 import axios from 'axios';
 
+const SYSTEM_API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
+
 // UTILITAS
 function fail(message) {
   throw new Error(message);
@@ -279,7 +281,7 @@ function cleanBatchInput(batch) {
 
 // HELPER REQUEST BARANG MASUK
 const BARANG_MASUK_API =
-  'http://127.0.0.1:5000/api/barangmasuk';
+  `${SYSTEM_API_URL}/api/barangmasuk`;
 
 async function barangMasukRequest(
   method = 'GET',
@@ -321,7 +323,7 @@ async function barangMasukRequest(
 
 // HELPER REQUEST PENJUALAN
 const PENJUALAN_API =
-  'http://127.0.0.1:5000/api/penjualan';
+  `${SYSTEM_API_URL}/api/penjualan`;
 
 async function penjualanRequest(
   method = 'GET',
@@ -757,7 +759,7 @@ export async function getSales() {
 
 // SUPPLIER - POSTGRESQL
 const SUPPLIER_API =
-  'http://127.0.0.1:5000/api/suppliers';
+  `${SYSTEM_API_URL}/api/suppliers`;
 
 async function supplierRequest(
   method = 'GET',
@@ -935,7 +937,7 @@ export async function deleteSupplier(supplierId) {
 
 // KARYAWAN DAN ADMIN - POSTGRESQL
 const KARYAWAN_API =
-  'http://127.0.0.1:5000/api/karyawan';
+  `${SYSTEM_API_URL}/api/karyawan`;
 
 async function karyawanRequest(
   method = 'GET',
@@ -1119,7 +1121,7 @@ export async function deleteKaryawan(karyawanId) {
 
 // LOGIN DAN PENDAFTARAN
 const AUTH_API =
-  'http://localhost:5000/api/auth';
+  `${SYSTEM_API_URL}/api/auth`;
 
 async function authRequest(endpoint, data) {
   let response;

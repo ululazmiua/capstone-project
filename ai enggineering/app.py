@@ -139,6 +139,90 @@ def create_app(model_path=MODEL_DEFAULT, data_path=DATA_DEFAULT):
     penyiap = Penyiap(model) if model is not None else None
     data_stok = DataStok(data_path)
 
+    @app.post("/api/v1/stock/sync")
+    def sync_stock():
+        secret = os.environ.get("AI_SYNC_SECRET")
+        if secret and request.headers.get("X-AI-Sync-Token") != secret:
+            return jsonify({"status": "error", "message": "Unauthorized."}), 401
+
+        data = request.get_json(silent=True)
+        rows = data.get("rows") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return jsonify({"status": "error", "message": "Field 'rows' wajib berupa daftar."}), 400
+
+        headers = [
+            "batch_id", "product_id", "product_name", "category", "supplier",
+            "unit_price", "batch_number", "initial_stock", "quantity_sold",
+            "current_stock", "entry_date", "expiry_date", "days_until_expiry",
+            "status", "priority_sale_flag", "data_source",
+        ]
+        incoming = pd.DataFrame(rows)
+        if incoming.empty:
+            os.makedirs(os.path.dirname(data_stok.path) or ".", exist_ok=True)
+            pd.DataFrame(columns=headers).to_csv(data_stok.path, index=False)
+            return jsonify({
+                "status": "success",
+                "message": "CSV stok backend AI dikosongkan.",
+                "path": data_stok.path,
+                "rows": 0,
+            }), 200
+
+        required = [
+            "batch_id", "product_id", "product_name", "category", "supplier",
+            "unit_price", "batch_number", "initial_stock", "quantity_sold",
+            "current_stock", "entry_date", "expiry_date", "days_until_expiry",
+        ]
+        missing = [column for column in required if column not in incoming.columns]
+        if missing:
+            return jsonify({
+                "status": "error",
+                "message": "Kolom data stok tidak lengkap.",
+                "missing": missing,
+            }), 400
+
+        existing = pd.DataFrame(columns=["batch_id", "priority_sale_flag", "data_source"])
+        try:
+            existing = pd.read_csv(data_stok.path)
+        except Exception:
+            pass
+        existing_by_id = {
+            str(row.get("batch_id")): row
+            for row in existing.to_dict("records")
+            if row.get("batch_id") is not None
+        }
+
+        output = incoming.copy()
+        output["days_until_expiry"] = pd.to_numeric(output["days_until_expiry"], errors="coerce")
+        output["status"] = output["days_until_expiry"].apply(
+            lambda days: "KADALUARSA" if pd.notna(days) and days < 0
+            else "KRITIS" if pd.notna(days) and days <= 30
+            else "WASPADA" if pd.notna(days) and days <= 60
+            else "AMAN"
+        )
+
+        priority = []
+        data_source = []
+        for batch_id in output["batch_id"].astype(str):
+            old = existing_by_id.get(batch_id, {})
+            priority.append(old.get("priority_sale_flag", "False"))
+            data_source.append(old.get("data_source", "DATABASE"))
+        output["priority_sale_flag"] = priority
+        output["data_source"] = data_source
+        output = output.reindex(columns=headers)
+
+        os.makedirs(os.path.dirname(data_stok.path) or ".", exist_ok=True)
+        temp_path = f"{data_stok.path}.tmp"
+        output.to_csv(temp_path, index=False)
+        os.replace(temp_path, data_stok.path)
+        data_stok.path = data_stok.path
+
+        return jsonify({
+            "status": "success",
+            "message": "CSV stok backend AI berhasil diperbarui.",
+            "path": data_stok.path,
+            "rows": len(output),
+        }), 200
+
     def periksa_request():
         """Cek model, body, dan isi items. Mengembalikan (items, respons_error)."""
         if model is None:

@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
-const API_URL = 'http://127.0.0.1:5000/api/prediksi/prioritas';
+const SYSTEM_API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
+const API_URL = `${SYSTEM_API_URL}/api/prediksi/prioritas`;
 
 // Mengambil hasil prediksi dari backend
 export async function getPrediksiPrioritas() {

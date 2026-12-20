@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const API_URL = 'http://127.0.0.1:5000/api/chat';
+const SYSTEM_API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
+const API_URL = `${SYSTEM_API_URL}/api/chat`;
 
 const pesanError = {
   TIDAK_LOGIN: 'Sesi kamu sudah berakhir, silakan login ulang.',
