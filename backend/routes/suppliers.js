@@ -1,7 +1,17 @@
 const express = require('express');
 const Joi = require('joi');
 const pool = require('../db');
+const { syncStockCsv } = require('../csvStock');
+
 const router = express.Router();
+
+async function syncCsvAfterChange() {
+  try {
+    await syncStockCsv(pool);
+  } catch (error) {
+    console.error('Sinkronisasi CSV stok gagal:', error);
+  }
+}
 
 // SKEMA VALIDASI JOI
 const supplierSchema = Joi.object({
@@ -164,6 +174,7 @@ router.post('/', validasiSupplier, async (req, res) => {
        RETURNING *`,
       [name, phone, email, address]
     );
+    await syncCsvAfterChange();
 
     return res.status(201).json({
       success: true,
@@ -221,6 +232,7 @@ router.patch('/:id', validasiId, validasiSupplier, async (req, res) => {
         message: 'Supplier tidak ditemukan.',
       });
     }
+    await syncCsvAfterChange();
 
     return res.status(200).json({
       success: true,
@@ -260,6 +272,7 @@ router.delete('/:id', validasiId, async (req, res) => {
         message: 'Supplier tidak ditemukan.',
       });
     }
+    await syncCsvAfterChange();
 
     return res.status(200).json({
       success: true,

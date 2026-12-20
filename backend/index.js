@@ -2,8 +2,11 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const pool = require('./db');
+const { ensureStockCsv } = require('./csvStock');
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+ensureStockCsv();
 
 // MIDDLEWARE
 app.use(cors({

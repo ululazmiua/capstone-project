@@ -3,8 +3,19 @@ const express = require('express');
 const Joi = require('joi');
 const jwt = require('jsonwebtoken');
 const pool = require('../db');
+const { syncStockCsv } = require('../csvStock');
 
 const router = express.Router();
+
+async function syncCsvAfterCommit() {
+    try {
+        await syncStockCsv(pool);
+        return null;
+    } catch (error) {
+        console.error('Sinkronisasi CSV stok gagal:', error);
+        return error.message;
+    }
+}
 
 const tanggalHariIni = () => {
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -357,10 +368,12 @@ router.post('/', hanyaKaryawan, async (req, res) => {
         );
 
         await client.query('COMMIT');
+        const csvWarning = await syncCsvAfterCommit();
 
         res.status(201).json({
             success: true,
             message: 'Data penjualan berhasil ditambahkan.',
+            ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
             data: row.rows[0]
         });
     } catch (error) {
@@ -588,10 +601,12 @@ router.patch('/:id', hanyaKaryawan, async (req, res) => {
         );
 
         await client.query('COMMIT');
+        const csvWarning = await syncCsvAfterCommit();
 
         res.json({
             success: true,
             message: 'Data penjualan berhasil diperbarui.',
+            ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
             data: row.rows[0]
         });
     } catch (error) {
@@ -678,10 +693,12 @@ router.delete('/:id', hanyaKaryawan, async (req, res) => {
         );
 
         await client.query('COMMIT');
+        const csvWarning = await syncCsvAfterCommit();
 
         res.json({
             success: true,
-            message: 'Data penjualan berhasil dihapus.'
+            message: 'Data penjualan berhasil dihapus.',
+            ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {})
         });
     } catch (error) {
         await client.query('ROLLBACK');

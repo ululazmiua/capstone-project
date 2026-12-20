@@ -2,8 +2,19 @@
 const express = require('express');
 const Joi = require('joi');
 const pool = require('../db');
+const { syncStockCsv } = require('../csvStock');
 
 const router = express.Router();
+
+async function syncCsvAfterCommit() {
+  try {
+    await syncStockCsv(pool);
+    return null;
+  } catch (error) {
+    console.error('Sinkronisasi CSV stok gagal:', error);
+    return error.message;
+  }
+}
 
 // =====================================================
 // FUNGSI BANTUAN
@@ -469,10 +480,12 @@ router.post('/', async (req, res) => {
 
     await client.query('COMMIT');
     transactionStarted = false;
+    const csvWarning = await syncCsvAfterCommit();
 
     return res.status(201).json({
       success: true,
       message: 'Barang masuk berhasil ditambahkan.',
+      ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
       data: {
         barang_masuk_id: barangMasukId,
         batch_id: batchId,
@@ -778,10 +791,12 @@ router.patch('/:id', async (req, res) => {
 
     await client.query('COMMIT');
     transactionStarted = false;
+    const csvWarning = await syncCsvAfterCommit();
 
     return res.status(200).json({
       success: true,
       message: 'Barang masuk berhasil diperbarui.',
+      ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
       data: updatedResult.rows[0],
     });
   } catch (error) {
@@ -896,10 +911,12 @@ router.delete('/:id', async (req, res) => {
 
     await client.query('COMMIT');
     transactionStarted = false;
+    const csvWarning = await syncCsvAfterCommit();
 
     return res.status(200).json({
       success: true,
       message: 'Data barang masuk berhasil dihapus.',
+      ...(csvWarning ? { csv_warning: `Data tersimpan, tetapi CSV stok gagal disinkronkan: ${csvWarning}` } : {}),
     });
   } catch (error) {
     if (transactionStarted) {
