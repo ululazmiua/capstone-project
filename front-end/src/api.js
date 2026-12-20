@@ -797,7 +797,7 @@ export async function deleteKaryawan(karyawanId) {
 // LOGIN DAN PENDAFTARAN
 
 const AUTH_API =
-  'http://127.0.0.1:5000/api/auth';
+  'http://localhost:5000/api/auth';
 
 async function authRequest(endpoint, data) {
   let response;
