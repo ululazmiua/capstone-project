@@ -18,7 +18,6 @@ Royal PetCare memantau stok secara manual tanpa pencatatan batch dan tanggal ked
 | `PertanyaanBisnis.md` | Tiga pertanyaan bisnis beserta metrik dan rumusnya |
 | `Analisis_Data_Stok_dan_Sales_RoyalPetCare.ipynb` | Notebook gathering, assessing, cleaning, EDA, visualisasi, dan kesimpulan (dataset utama) |
 | `validasi_perhitungan_dashboard.ipynb` | Notebook validasi independen seluruh metrik dashboard web menggunakan `data_demo.xlsx` |
-| `Dasbor Streamlit/` | Prototipe dashboard Streamlit (`dashboard.py`, `requirements.txt`, `README.md`). Cara menjalankan ada di README di dalam folder tersebut |
 
 ## Dataset
 
@@ -129,7 +128,7 @@ Rincian peringkat Top 5 produk terlaris/paling lambat, daftar stok mengendap, da
 
 ## Dashboard
 
-Folder [Dasbor Streamlit](Dasbor%20Streamlit/README.md) berisi prototipe dashboard Streamlit dari tim Data Science untuk menampilkan hasil analisis stok dan penjualan. Dashboard final yang dipakai pengguna adalah dashboard yang terintegrasi di website (dikerjakan tim Full-Stack), dan logika perhitungannya divalidasi secara independen lewat `validasi_perhitungan_dashboard.ipynb`. Cara menjalankan prototipe ada di `README.md` di dalam folder tersebut.
+Dashboard yang dipakai pengguna adalah dashboard yang terintegrasi di website Royal PetCare (dikerjakan tim Full-Stack) dan menggunakan data demo (`data_demo.xlsx`) yang sinkron dengan database demo web. Tim Data Science tidak menyertakan prototipe dashboard terpisah. Peran Data Science pada dashboard adalah menyiapkan data demo dan memvalidasi logika perhitungannya secara independen lewat `validasi_perhitungan_dashboard.ipynb`.
 
 ## Keterbatasan
 
@@ -138,7 +137,7 @@ Folder [Dasbor Streamlit](Dasbor%20Streamlit/README.md) berisi prototipe dashboa
 - Pola dan tren penjualan adalah hasil simulasi, termasuk kenaikan volume penjualan bulanan, jadi tidak bisa ditafsirkan sebagai pertumbuhan bisnis nyata.
 - Nilai stok dihitung dari harga jual (`unit_price`), bukan harga modal.
 - Proyeksi sisa stok memakai kecepatan jual rata-rata batch (`quantity_sold / hari_jual`), sehingga hanya perkiraan kasar.
-- Pada validasi data demo, jumlah tampilan ringkas per kategori yang dibulatkan 1 desimal (`131,0 jt`) berbeda `0,1 jt` dari total nilai persis (`Rp131.067.359` → `Rp131,1 jt`) semata karena pembulatan tampilan per baris, bukan selisih perhitungan.
+- Pada validasi data demo, jumlah nilai per kategori yang dibulatkan 1 desimal (`Rp131,0 jt`) berbeda `Rp0,1 jt` dari total persis (`Rp131.067.359` → `Rp131,1 jt`). Selisih ini hanya karena pembulatan tampilan per baris, bukan selisih perhitungan.
 
 ## Cara Menjalankan Notebook
 
@@ -166,5 +165,5 @@ pip install numpy pandas matplotlib seaborn openpyxl jupyter
 
 ## Anggota Data Science
 
-- Andini Febrina: pembuatan data sintetis, pengolahan data (assessing & cleaning), kamus data, perancangan dashboard
-- Cut Jazlin Amina: perumusan pertanyaan bisnis dan metrik, analisis penjualan dan stok, validasi hasil analisis
+- Andini Febrina: pembuatan data sintetis, pengolahan data (assessing & cleaning), kamus data, penyiapan data demo
+- Cut Jazlin Amina: perumusan pertanyaan bisnis dan metrik, analisis penjualan dan stok, validasi hasil analisis dan perhitungan dashboard
