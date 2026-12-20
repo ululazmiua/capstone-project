@@ -165,5 +165,5 @@ pip install numpy pandas matplotlib seaborn openpyxl jupyter
 
 ## Anggota Data Science
 
-- Andini Febrina: pembuatan data sintetis, pengolahan data (assessing & cleaning), kamus data, penyiapan data demo
-- Cut Jazlin Amina: perumusan pertanyaan bisnis dan metrik, analisis penjualan dan stok, validasi hasil analisis dan perhitungan dashboard
+- Andini Febrina: pembuatan data sintetis, pengolahan data (assessing & cleaning), kamus data, penyiapan data demo, perancangan tampilan dashboard, dan validasi perhitungan dashboard
+- Cut Jazlin Amina: perumusan pertanyaan bisnis dan metrik, analisis penjualan dan stok, dan validasi hasil analisis
