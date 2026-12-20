@@ -281,6 +281,10 @@ def create_app(model_path=MODEL_DEFAULT, data_path=DATA_DEFAULT):
                         "message": "Prediksi gagal, cek kecocokan data dengan model",
                         "detail": str(e)}), 500
 
+    @app.get("/health")
+    def health():
+        return jsonify({"status": "ok", "model_loaded": model is not None}), 200
+
     @app.get("/docs")
     def docs():
         return SWAGGER_HTML
@@ -367,4 +371,5 @@ def create_app(model_path=MODEL_DEFAULT, data_path=DATA_DEFAULT):
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5001, debug=False)
+    port = int(os.environ.get("PORT", 5001))
+    app.run(host="0.0.0.0", port=port, debug=False)
