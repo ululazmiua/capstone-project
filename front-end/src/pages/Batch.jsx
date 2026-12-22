@@ -353,7 +353,7 @@ export default function Batch({ data = [] }) {
             low ? 'border-[#e0a63a] bg-[#fff4dc] text-[#8a5a00]' : 'border-[#dfe7e1] bg-white text-[#52685f] hover:border-[#e0a63a]'
           }`}
         >
-          Stok menipis ({lowStock.size})
+          Stok menipis
         </button>
       </div>
 
@@ -426,7 +426,7 @@ export default function Batch({ data = [] }) {
                       </b>
                     </td>
 
-                    <td className={`${cellClass} whitespace-nowrap`}>{b.category}</td>
+                    <td className={`${cellClass} break-words overflow-hidden`}>{b.category}</td>
                     <td className={`${cellClass} whitespace-nowrap`}>
                       {b.batch_number}
                     </td>
