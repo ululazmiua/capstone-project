@@ -229,6 +229,7 @@ cek("lanjutan percakapan: dipahami sebagai lambat terjual kategori Snack",
     j["intent"] == "lambat" and [b["product_id"] for b in j["data"]] == ["PRD002"])
 s, j = tanya("yang snack saja?")
 cek("tanpa riwayat: pertanyaan lanjutan tidak dipahami", j["intent"] == "tidak_dipahami")
+reset()
 s, j = tanya("Cuaca hari ini apakah aman?", riwayat=[{"role": "user", "content": "produk yang lambat terjual"}])
 cek("luar konteks setelah riwayat valid: tetap ditolak (cuaca)",
     j["intent"] == "luar_konteks" and j["data"] == [] and panggilan["chat"] == 0)
@@ -328,6 +329,50 @@ hasil_rek = client.post("/api/v1/recommend", json={"items": [{
 cek("/recommend untuk contoh 2 hari: prioritas dan boleh diskon 30-50%",
     hasil_rek["priority_label"] == "prioritas" and hasil_rek["tindakan"] == "diskon"
     and 30 <= hasil_rek["diskon_persen"] <= 50)
+
+# 12. skenario pertanyaan nyata pengguna (diskon 30%, bundling, dijual dulu, estimasi habis + typo, terlaris & lambat, kondisi toko)
+reset()
+s, j = tanya("Berikan 3 produk yang cocok didiskon 30% minggu ini")
+cek("didiskon 30% minggu ini: intent rekomendasi & 3 produk",
+    s == 200 and j["intent"] == "rekomendasi" and len(j["data"]) == 3
+    and j["summary"]["target_discount_percent"] == 30)
+
+reset()
+s, j = tanya("barang apa yang cocok dibundling")
+cek("dibundling: intent rekomendasi, target bundling & ada pasangan terlaris",
+    s == 200 and j["intent"] == "rekomendasi" and len(j["data"]) > 0
+    and j["summary"]["target_action"] == "bundling"
+    and len(j["summary"].get("pasangan_terlaris", [])) > 0)
+
+reset()
+s, j = tanya("Stok mana yang perlu dijual dulu?")
+cek("stok mana yang perlu dijual dulu: masuk rekomendasi prioritas, bukan total stok",
+    s == 200 and j["intent"] == "rekomendasi" and len(j["data"]) > 0
+    and "Total stok saat ini" not in j["reply"])
+
+reset()
+mode_chat["nilai"] = "gagal"
+s, j = tanya("dalam berapa hari unicat caleng diprediksi habis")
+cek("estimasi habis + typo 'caleng': produk Unicat ditemukan & hari habis terhitung",
+    s == 200 and j["intent"] == "estimasi_habis" and len(j["data"]) == 1
+    and j["data"][0]["product_id"] == "PRD001"
+    and j["data"][0]["estimated_days_until_depleted"] > 0
+    and "hari" in j["reply"])
+
+s, j = tanya("Produk terlaris dan yang paling lambat terjual")
+cek("terlaris dan lambat sekaligus: kedua daftar muncul",
+    s == 200 and j["intent"] == "terlaris_dan_lambat"
+    and len(j["summary"]["top_selling"]) > 0 and len(j["summary"]["slow_moving"]) > 0
+    and "terlaris" in j["reply"].lower() and "lambat terjual" in j["reply"].lower())
+
+s, j = tanya("Gimana kondisi stok toko saat ini?")
+cek("kondisi stok toko: masuk intent umum dengan penjelasan terstruktur",
+    s == 200 and j["intent"] == "umum"
+    and "active_non_expired_stock" in j["summary"]
+    and "Stok layak jual" in j["reply"])
+
+cek("jawaban_aman menerima angka bulat dari desimal .0 (mis. 29% dari 29.0)",
+    chatbot.jawaban_aman("Persentase terjual 29%.", '{"sold_percent": 29.0}'))
 
 print("\nSEMUA LULUS" if gagal == 0 else f"\n{gagal} UJI GAGAL")
 sys.exit(1 if gagal else 0)
