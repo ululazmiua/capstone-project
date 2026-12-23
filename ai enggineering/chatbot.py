@@ -1150,9 +1150,9 @@ def _jawab_rekomendasi(pesan, t, df, rekomendasi_fn, riwayat=None):
     if "batch" not in t:
         urut = urut.drop_duplicates(subset=["product_id"], keep="first")
 
-    # Ambil kandidat lebih luas (maks 25 = 1 panggilan Gemini) bila ada filter tindakan/diskon spesifik
+    # Ambil kandidat secukupnya (8-10 item) agar panggilan Gemini cepat & tidak timeout
     perlu_pool_luas = target_diskon is not None or target_tindakan is not None
-    batas_kandidat = min(25, max(jumlah * 4, 18)) if perlu_pool_luas else jumlah
+    batas_kandidat = min(10, max(jumlah * 2, 8)) if perlu_pool_luas else jumlah
     pilih = urut.head(batas_kandidat)
     baris = _baris_batch(pilih)
 
